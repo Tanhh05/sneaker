@@ -754,6 +754,7 @@ onUnmounted(() => {
 
     .fin-divider {
       width: 280px;
+      max-width: 100%;
       height: 1px;
       background: #dcdfe6;
       margin: 4px 0;
@@ -762,6 +763,10 @@ onUnmounted(() => {
 
   .timeline-wrap {
     padding: 20px 24px;
+
+    @media (max-width: 768px) {
+      padding: 14px;
+    }
 
     .timeline-entry {
       .entry-header {
@@ -902,6 +907,33 @@ onUnmounted(() => {
     border: none;
     box-shadow: none;
     background: transparent;
+  }
+}
+
+@media (max-width: 768px) {
+  .detail-topbar,
+  .page-header {
+    padding: 12px !important;
+  }
+
+  .side-card .side-card-body {
+    padding: 12px 14px;
+    gap: 10px;
+
+    .side-row {
+      flex-wrap: wrap;
+      gap: 4px;
+      font-size: 12.5px;
+
+      .side-val {
+        text-align: left;
+      }
+    }
+  }
+
+  .financial-summary .fin-row.total-highlight .fin-total-val {
+    font-size: 17px;
+    min-width: 0;
   }
 }
 </style>

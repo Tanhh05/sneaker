@@ -657,4 +657,37 @@ onMounted(() => {
   color: #64748b;
   margin-top: 2px;
 }
+
+@media (max-width: 768px) {
+  .detail-card {
+    padding: 12px 14px;
+  }
+
+  .header-actions {
+    width: 100%;
+
+    .el-button {
+      flex: 1 1 auto;
+      margin-left: 0 !important;
+    }
+  }
+
+  .cancel-review-banner {
+    padding: 10px 12px;
+
+    .banner-actions {
+      width: 100%;
+      flex-wrap: wrap;
+    }
+  }
+
+  .kv-row,
+  .fin-row,
+  .related-row,
+  .tl-head {
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+}
 </style>

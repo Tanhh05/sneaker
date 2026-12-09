@@ -1528,7 +1528,7 @@ onUnmounted(() => {
   text-decoration: none;
   transform: translateY(-14px);
 
-  @media (max-width: 960px) {
+  @media (max-width: 1080px) {
     transform: none;
   }
 }
@@ -2273,10 +2273,43 @@ onUnmounted(() => {
   width: 390px;
   max-width: 100vw;
   height: 100vh;
+  height: 100dvh;
   background: #ffffff;
   display: flex;
   flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
   box-shadow: -8px 0 32px rgba(0, 0, 0, 0.2);
+}
+
+@media (max-width: 480px) {
+  .adi-announcement-bar {
+    height: auto;
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 10.5px;
+    line-height: 1.35;
+    text-align: center;
+  }
+
+  .adi-nav-row {
+    height: 54px;
+
+    .nav-inner {
+      gap: 4px;
+    }
+  }
+
+  .adi-icon-action,
+  .mobile-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .club-drawer-topbar,
+  .club-cream-hero {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 }
 
 .club-drawer-topbar {

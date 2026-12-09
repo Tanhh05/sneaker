@@ -1180,6 +1180,10 @@ onUnmounted(() => {
     flex-direction: column;
     gap: 14px;
 
+    @media (max-width: 600px) {
+      padding: 14px;
+    }
+
     .oc-item-row {
       display: flex;
       gap: 16px;
@@ -1187,6 +1191,7 @@ onUnmounted(() => {
 
       @media (max-width: 600px) {
         flex-wrap: wrap;
+        gap: 10px;
       }
 
       .oc-thumb {
@@ -1199,10 +1204,16 @@ onUnmounted(() => {
         align-items: center;
         justify-content: center;
 
+        @media (max-width: 600px) {
+          width: 68px;
+          height: 68px;
+        }
+
         img {
           width: 100%;
           height: 100%;
-          object-fit: cover;
+          object-fit: contain;
+          background: #eceff1;
         }
 
         .thumb-fallback {
@@ -1214,7 +1225,7 @@ onUnmounted(() => {
 
       .oc-item-info {
         flex: 1;
-        min-width: 180px;
+        min-width: 0;
 
         .oc-item-name {
           font-size: 14.5px;
@@ -1239,6 +1250,15 @@ onUnmounted(() => {
         flex-direction: column;
         align-items: flex-end;
         gap: 6px;
+
+        @media (max-width: 600px) {
+          width: 100%;
+          flex-direction: row;
+          justify-content: space-between;
+          align-items: center;
+          padding-top: 6px;
+          border-top: 1px solid #f1f3f5;
+        }
 
         .oc-item-sub {
           font-size: 14.5px;

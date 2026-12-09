@@ -2427,15 +2427,37 @@ onUnmounted(() => {
   .gallery-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+
+  .preview-stage {
+    height: 210px;
+  }
+
+  .g-tile .g-actions .g-act-btn {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+
   .studio-topbar {
     position: static;
+    padding: 10px;
   }
+
+  .topbar-live-meta {
+    width: 100%;
+
+    .live-name {
+      max-width: 100%;
+    }
+  }
+
   .topbar-right {
     width: 100%;
     .btn-save-primary {
       flex: 1;
     }
   }
+
   .pricing-grid {
     grid-template-columns: 1fr;
   }

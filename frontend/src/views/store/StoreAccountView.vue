@@ -1133,6 +1133,19 @@ watch(
     display: flex;
     flex-direction: column;
     padding: 6px 0;
+
+    @media (max-width: 820px) {
+      flex-direction: row;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 4px;
+      gap: 4px;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
   }
 
   .sidebar-item {
@@ -1154,6 +1167,24 @@ watch(
     cursor: pointer;
     box-sizing: border-box;
     transition: background 0.14s ease;
+
+    @media (max-width: 820px) {
+      min-height: 44px;
+      padding: 10px 14px;
+      font-size: 13.5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      border-bottom: 2px solid transparent;
+
+      &.active {
+        border-bottom-color: #000000;
+        background: #f5f5f5;
+      }
+
+      .chev {
+        display: none;
+      }
+    }
 
     &:hover {
       background: #f5f5f5;
@@ -1524,13 +1555,19 @@ watch(
   align-items: center;
   justify-content: center;
   padding: 20px;
+
+  @media (max-width: 640px) {
+    padding: 10px;
+  }
 }
 
 .adi-sharp-modal {
   width: 780px;
   max-width: 100%;
   max-height: 92vh;
+  max-height: 92dvh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: #ffffff;
   border-radius: 0;
   padding: 36px 40px 38px;
@@ -1541,7 +1578,7 @@ watch(
   }
 
   @media (max-width: 640px) {
-    padding: 24px 20px;
+    padding: 20px 16px;
   }
 
   .modal-top-bar {

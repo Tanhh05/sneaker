@@ -1149,7 +1149,7 @@ onMounted(() => {
   }
 }
 
-/* 2x2 Edge-to-Edge Studio Photo Grid */
+/* 2x2 Edge-to-Edge Studio Photo Grid (Desktop) -> Horizontal Swipe Snap Carousel (Mobile <= 768px) */
 .pdp-photo-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1160,8 +1160,17 @@ onMounted(() => {
     grid-template-columns: 1fr;
   }
 
-  @media (max-width: 640px) {
-    grid-template-columns: 1fr;
+  @media (max-width: 768px) {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 0;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   }
 
   .pdp-photo-tile {
@@ -1170,12 +1179,24 @@ onMounted(() => {
     overflow: hidden;
     cursor: zoom-in;
 
+    @media (max-width: 768px) {
+      flex: 0 0 100%;
+      width: 100%;
+      scroll-snap-align: start;
+      aspect-ratio: 4 / 3.6;
+    }
+
     img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
       transition: transform 0.35s ease;
+
+      @media (max-width: 768px) {
+        object-fit: contain;
+        background: #eceff1;
+      }
     }
 
     &:hover img {
@@ -1191,6 +1212,10 @@ onMounted(() => {
   margin-bottom: 18px;
   position: relative;
   z-index: 4;
+
+  @media (max-width: 768px) {
+    display: none;
+  }
 
   .btn-gallery-expand {
     display: inline-flex;
@@ -1786,6 +1811,11 @@ onMounted(() => {
   text-transform: uppercase;
   color: #000000;
   margin: 0 0 10px;
+
+  @media (max-width: 640px) {
+    font-size: 22px;
+    letter-spacing: 1px;
+  }
 }
 
 .buybox-price {
@@ -1794,6 +1824,10 @@ onMounted(() => {
   color: #000000;
   margin-bottom: 26px;
   font-variant-numeric: tabular-nums;
+
+  @media (max-width: 640px) {
+    margin-bottom: 18px;
+  }
 }
 
 .buybox-block {
@@ -1813,6 +1847,11 @@ onMounted(() => {
   grid-template-columns: repeat(5, 1fr);
   gap: 8px;
   margin-bottom: 8px;
+
+  @media (max-width: 480px) {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
 
   .color-thumb-tile {
     position: relative;

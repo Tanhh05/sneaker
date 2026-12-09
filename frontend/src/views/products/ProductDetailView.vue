@@ -1382,15 +1382,39 @@ onMounted(loadProduct)
 @media (max-width: 640px) {
   .studio-topbar {
     position: static;
+    padding: 10px 12px;
   }
   .topbar-right {
     width: 100%;
+    .el-button {
+      flex: 1 1 auto;
+      margin-left: 0 !important;
+    }
     .btn-primary-cmd {
       flex: 1;
     }
   }
   .kpi-strip {
     grid-template-columns: 1fr 1fr;
+    gap: 8px;
+
+    .kpi-box {
+      padding: 10px;
+    }
+  }
+  .specs-card .specs-grid {
+    grid-template-columns: 1fr;
+    .spec-wide {
+      grid-column: span 1;
+    }
+  }
+  .workspace-toolbar {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 8px;
+  }
+  .matrix-scroll {
+    -webkit-overflow-scrolling: touch;
   }
 }
 </style>

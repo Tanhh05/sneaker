@@ -1,5 +1,6 @@
 package com.sneakerstore.dto.request;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -17,6 +18,8 @@ public class CustomerRequest {
     @NotBlank(message = "Số điện thoại khách hàng không được để trống")
     private String phone;
 
+    @Email(message = "Địa chỉ email không đúng định dạng")
+    @Size(max = 100, message = "Email khách hàng tối đa 100 ký tự")
     private String email;
     private String gender = "MALE";
     private LocalDate dateOfBirth;

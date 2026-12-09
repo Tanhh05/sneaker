@@ -52,13 +52,25 @@ public class CustomerServiceImpl implements CustomerService {
         return customerMapper.toDto(customer);
     }
 
+    private String normalizeEmail(String rawEmail) {
+        if (rawEmail == null || rawEmail.isBlank()) {
+            return null;
+        }
+        return rawEmail.trim().toLowerCase();
+    }
+
     @Override
     @Transactional
     public CustomerDto create(CustomerRequest request) {
-        // Bước 1: Validation nghiệp vụ (Kiểm tra trùng lặp số điện thoại và mã khách hàng)
+        // Bước 1: Validation nghiệp vụ (Kiểm tra trùng lặp SĐT, Email và mã khách hàng)
         String phone = request.getPhone().trim();
         if (customerRepository.existsByPhone(phone)) {
             throw new BusinessException("Số điện thoại khách hàng đã tồn tại: " + phone);
+        }
+
+        String email = normalizeEmail(request.getEmail());
+        if (email != null && customerRepository.existsByEmailIgnoreCaseAndDeletedFalse(email)) {
+            throw new BusinessException("Địa chỉ email đã được sử dụng bởi khách hàng khác: " + email);
         }
 
         // Bước 2 & 3: Quản lý Transaction & Thực thi logic lõi (Sinh mã tự động nếu để trống & khởi tạo hồ sơ)
@@ -82,7 +94,7 @@ public class CustomerServiceImpl implements CustomerService {
                 .customerCode(code)
                 .fullName(request.getFullName().trim())
                 .phone(phone)
-                .email(request.getEmail())
+                .email(email)
                 .gender(request.getGender() != null ? request.getGender() : "MALE")
                 .dateOfBirth(request.getDateOfBirth())
                 .address(request.getAddress())
@@ -99,13 +111,18 @@ public class CustomerServiceImpl implements CustomerService {
     @Override
     @Transactional
     public CustomerDto update(Long id, CustomerRequest request) {
-        // Bước 1: Validation nghiệp vụ (Kiểm tra tồn tại bản ghi, trùng lặp SĐT và mã KH)
+        // Bước 1: Validation nghiệp vụ (Kiểm tra tồn tại bản ghi, trùng lặp SĐT, Email và mã KH)
         Customer customer = customerRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng với ID: " + id));
 
         String phone = request.getPhone().trim();
         if (!customer.getPhone().equals(phone) && customerRepository.existsByPhone(phone)) {
             throw new BusinessException("Số điện thoại khách hàng đã tồn tại: " + phone);
+        }
+
+        String email = normalizeEmail(request.getEmail());
+        if (email != null && customerRepository.existsByEmailIgnoreCaseAndIdNotAndDeletedFalse(email, id)) {
+            throw new BusinessException("Địa chỉ email đã được sử dụng bởi khách hàng khác: " + email);
         }
 
         if (request.getCustomerCode() != null && !request.getCustomerCode().isBlank()) {
@@ -120,7 +137,7 @@ public class CustomerServiceImpl implements CustomerService {
         // Bước 2 & 3: Quản lý Transaction & Thực thi logic lõi (Cập nhật thông tin hồ sơ)
         customer.setFullName(request.getFullName().trim());
         customer.setPhone(phone);
-        customer.setEmail(request.getEmail());
+        customer.setEmail(email);
         customer.setGender(request.getGender());
         customer.setDateOfBirth(request.getDateOfBirth());
         customer.setAddress(request.getAddress());

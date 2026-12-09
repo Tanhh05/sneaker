@@ -957,7 +957,8 @@ onMounted(() => {
     }
 
     @media (max-width: 760px) {
-      flex: 0 0 154px;
+      flex: 0 0 136px;
+      min-width: 136px;
     }
 
     &:hover,
@@ -1449,10 +1450,23 @@ onMounted(() => {
   width: 430px;
   max-width: 100vw;
   height: 100vh;
+  height: 100dvh;
   background: #ffffff;
   display: flex;
   flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
   box-shadow: -8px 0 32px rgba(0, 0, 0, 0.18);
+
+  @media (max-width: 480px) {
+    .drawer-head {
+      height: 58px;
+      padding: 0 16px;
+
+      .drawer-title {
+        font-size: 20px;
+      }
+    }
+  }
 }
 
 .drawer-head {

@@ -501,11 +501,32 @@
     <el-dialog
       v-model="cameraScannerVisible"
       title="CAMERA QUÉT MÃ VẠCH HỘP GIÀY"
-      width="460px"
+      width="480px"
       :before-close="closeCameraScanner"
       class="camera-scanner-dialog"
     >
       <div class="camera-scanner-body">
+        <div class="camera-controls-bar">
+          <span class="camera-status-pill" :class="{ ready: cameraReady, error: !!cameraError }">
+            <span class="status-dot"></span>
+            {{ cameraStatusText }}
+          </span>
+          <el-select
+            v-if="availableCameras.length > 1"
+            v-model="selectedCameraId"
+            size="small"
+            class="camera-device-select"
+            placeholder="Chọn Camera"
+            @change="handleSwitchCamera"
+          >
+            <el-option
+              v-for="(cam, idx) in availableCameras"
+              :key="cam.deviceId"
+              :label="cam.label || `Camera ${idx + 1}`"
+              :value="cam.deviceId"
+            />
+          </el-select>
+        </div>
         <div class="camera-viewport-wrap">
           <video ref="cameraVideoRef" autoplay playsinline muted class="camera-feed"></video>
           <div class="camera-overlay">
@@ -559,6 +580,11 @@ import { useDebouncedWatch } from '@/composables/useDebounce'
 import InvoicePrintModal from '@/components/InvoicePrintModal.vue'
 import PosQuickCustomerDialog from './components/PosQuickCustomerDialog.vue'
 import BarcodeLabelPrintModal from '@/components/common/BarcodeLabelPrintModal.vue'
+import {
+  BarcodeDetector as BarcodeDetectorPonyfill,
+  prepareZXingModule
+} from 'barcode-detector/ponyfill'
+import zxingReaderWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -571,6 +597,10 @@ const cameraScannerVisible = ref(false)
 const cameraVideoRef = ref(null)
 const cameraStream = ref(null)
 const cameraError = ref('')
+const cameraStatusText = ref('Đang khởi tạo camera...')
+const cameraReady = ref(false)
+const availableCameras = ref([])
+const selectedCameraId = ref('')
 const cameraFallbackInput = ref('')
 
 // Barcode Print Label State
@@ -1054,52 +1084,214 @@ function handleGlobalKeydown(e) {
   }
 }
 
-// --- CAMERA BARCODE SCANNER ---
-let cameraAnimationId = null
+// --- CAMERA BARCODE SCANNER (Cross-platform: Native macOS/Android + ZXing WASM for Windows/Linux/Firefox/Safari) ---
+let cameraScanTimer = null
+let cameraSessionToken = 0
+let zxingConfigured = false
+let cachedBarcodeDetector = null
+let cachedDetectorEngine = ''
+let scanCanvas = null
+let scanCanvasCtx = null
 
-async function openCameraScanner() {
-  cameraScannerVisible.value = true
-  cameraError.value = ''
-  cameraFallbackInput.value = ''
-  await nextTick()
+const DESIRED_BARCODE_FORMATS = ['code_128', 'qr_code', 'ean_13', 'ean_8', 'code_39', 'upc_a']
 
-  try {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      cameraError.value = 'Trình duyệt không hỗ trợ truy cập camera trực tiếp.'
-      return
+async function resolveBarcodeDetector() {
+  if (cachedBarcodeDetector) {
+    return { detector: cachedBarcodeDetector, engine: cachedDetectorEngine }
+  }
+
+  // 1. Prefer native BarcodeDetector when browser actually supports Code128 (macOS Chrome / Android Chrome)
+  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+    try {
+      const supported = typeof window.BarcodeDetector.getSupportedFormats === 'function'
+        ? await window.BarcodeDetector.getSupportedFormats()
+        : DESIRED_BARCODE_FORMATS
+      const formats = DESIRED_BARCODE_FORMATS.filter((f) => supported.includes(f))
+      if (formats.includes('code_128') && formats.length > 0) {
+        cachedBarcodeDetector = new window.BarcodeDetector({ formats })
+        cachedDetectorEngine = 'Native'
+        return { detector: cachedBarcodeDetector, engine: cachedDetectorEngine }
+      }
+    } catch (e) {
+      console.warn('Native BarcodeDetector unavailable, falling back to ZXing WASM:', e)
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment' }
+  }
+
+  // 2. Cross-platform ZXing-C++ WebAssembly ponyfill (works on Windows Chrome/Edge, Linux, Firefox, Safari)
+  if (!zxingConfigured) {
+    prepareZXingModule({
+      overrides: {
+        locateFile: (path, prefix) => (path.endsWith('.wasm') ? zxingReaderWasmUrl : prefix + path)
+      }
     })
-    cameraStream.value = stream
-    if (cameraVideoRef.value) {
-      cameraVideoRef.value.srcObject = stream
-      await cameraVideoRef.value.play()
-      startCameraDetectionLoop()
+    zxingConfigured = true
+  }
+
+  const supported = await BarcodeDetectorPonyfill.getSupportedFormats()
+  const formats = DESIRED_BARCODE_FORMATS.filter((f) => supported.includes(f))
+  cachedBarcodeDetector = new BarcodeDetectorPonyfill({
+    formats: formats.length > 0 ? formats : ['code_128', 'qr_code', 'ean_13', 'code_39']
+  })
+  cachedDetectorEngine = 'WASM đa nền tảng'
+  return { detector: cachedBarcodeDetector, engine: cachedDetectorEngine }
+}
+
+function stopCameraResources() {
+  if (cameraScanTimer) {
+    clearTimeout(cameraScanTimer)
+    cameraScanTimer = null
+  }
+  if (cameraStream.value) {
+    cameraStream.value.getTracks().forEach((t) => t.stop())
+    cameraStream.value = null
+  }
+  if (cameraVideoRef.value) {
+    cameraVideoRef.value.srcObject = null
+  }
+  cameraReady.value = false
+}
+
+async function requestCameraStream(deviceId = '') {
+  const attempts = deviceId
+    ? [
+        { video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: { deviceId: { exact: deviceId } }, audio: false }
+      ]
+    : [
+        { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: true, audio: false }
+      ]
+
+  let lastErr = null
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints)
+    } catch (err) {
+      lastErr = err
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || err?.name === 'NotReadableError') {
+        throw err
+      }
     }
-  } catch (err) {
-    console.warn('Camera access error:', err)
-    cameraError.value = 'Không thể mở Camera (Có thể do quyền bị từ chối hoặc máy không có camera).'
+  }
+  throw lastErr || new Error('Camera unavailable')
+}
+
+async function refreshCameraDeviceList(activeStream) {
+  try {
+    if (!navigator.mediaDevices?.enumerateDevices) return
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    availableCameras.value = devices.filter((d) => d.kind === 'videoinput')
+    const activeTrack = activeStream?.getVideoTracks?.()[0]
+    const activeId = activeTrack?.getSettings?.()?.deviceId
+    if (activeId) {
+      selectedCameraId.value = activeId
+    } else if (!selectedCameraId.value && availableCameras.value.length > 0) {
+      selectedCameraId.value = availableCameras.value[0].deviceId
+    }
+  } catch (e) {
+    console.warn('Could not enumerate camera devices:', e)
   }
 }
 
-function startCameraDetectionLoop() {
-  if (!('BarcodeDetector' in window)) {
-    return
-  }
+async function startCameraSession(deviceId = '') {
+  const sessionId = ++cameraSessionToken
+  stopCameraResources()
+  cameraError.value = ''
+  cameraStatusText.value = 'Đang mở camera...'
 
   try {
-    const barcodeDetector = new window.BarcodeDetector({
-      formats: ['code_128', 'qr_code', 'ean_13', 'code_39']
-    })
+    const isLocalHost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
+    if (!window.isSecureContext && !isLocalHost) {
+      cameraError.value = 'Trình duyệt chặn Camera trên kết nối HTTP. Vui lòng truy cập qua HTTPS (hoặc localhost).'
+      cameraStatusText.value = 'Cần kết nối HTTPS'
+      return
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      cameraError.value = 'Trình duyệt không hỗ trợ truy cập camera trực tiếp.'
+      cameraStatusText.value = 'Không hỗ trợ Camera'
+      return
+    }
+
+    const stream = await requestCameraStream(deviceId)
+    if (sessionId !== cameraSessionToken || !cameraScannerVisible.value) {
+      stream.getTracks().forEach((t) => t.stop())
+      return
+    }
+
+    cameraStream.value = stream
+    await refreshCameraDeviceList(stream)
+
+    if (cameraVideoRef.value) {
+      cameraVideoRef.value.srcObject = stream
+      await cameraVideoRef.value.play()
+      await startCameraDetectionLoop(sessionId)
+    }
+  } catch (err) {
+    console.warn('Camera access error:', err)
+    const errName = err?.name || ''
+    if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+      cameraError.value = 'Quyền Camera đang bị từ chối. Hãy cho phép Camera trên trình duyệt và trong Windows Privacy Settings.'
+    } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+      cameraError.value = 'Camera đang được sử dụng bởi ứng dụng khác (Zoom, Teams, Meet, OBS...). Hãy đóng ứng dụng đó rồi thử lại.'
+    } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      cameraError.value = 'Không tìm thấy thiết bị Camera trên máy tính này.'
+    } else {
+      cameraError.value = 'Không thể mở Camera (Có thể do quyền bị từ chối hoặc máy không có camera).'
+    }
+    cameraStatusText.value = 'Lỗi mở Camera'
+  }
+}
+
+async function openCameraScanner() {
+  cameraScannerVisible.value = true
+  cameraFallbackInput.value = ''
+  await nextTick()
+  await startCameraSession(selectedCameraId.value)
+}
+
+async function handleSwitchCamera(deviceId) {
+  if (!cameraScannerVisible.value) return
+  await startCameraSession(deviceId)
+}
+
+async function startCameraDetectionLoop(sessionId) {
+  cameraStatusText.value = 'Đang nạp bộ giải mã mã vạch...'
+  try {
+    const { detector, engine } = await resolveBarcodeDetector()
+    if (sessionId !== cameraSessionToken || !cameraScannerVisible.value) return
+
+    cameraReady.value = true
+    cameraStatusText.value = `Sẵn sàng quét (${engine})`
+
+    if (!scanCanvas) {
+      scanCanvas = document.createElement('canvas')
+      scanCanvasCtx = scanCanvas.getContext('2d', { willReadFrequently: true })
+    }
 
     const detectFrame = async () => {
-      if (!cameraScannerVisible.value || !cameraVideoRef.value) return
+      if (sessionId !== cameraSessionToken || !cameraScannerVisible.value || !cameraVideoRef.value) return
       try {
-        if (cameraVideoRef.value.readyState >= 2) {
-          const barcodes = await barcodeDetector.detect(cameraVideoRef.value)
-          if (barcodes.length > 0) {
-            const rawValue = barcodes[0].rawValue
+        const video = cameraVideoRef.value
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          let source = video
+          if (scanCanvas && scanCanvasCtx) {
+            const maxW = 1280
+            const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1
+            const targetW = Math.round(video.videoWidth * scale)
+            const targetH = Math.round(video.videoHeight * scale)
+            if (scanCanvas.width !== targetW || scanCanvas.height !== targetH) {
+              scanCanvas.width = targetW
+              scanCanvas.height = targetH
+            }
+            scanCanvasCtx.drawImage(video, 0, 0, targetW, targetH)
+            source = scanCanvas
+          }
+
+          const barcodes = await detector.detect(source)
+          if (sessionId !== cameraSessionToken || !cameraScannerVisible.value) return
+          if (barcodes && barcodes.length > 0) {
+            const rawValue = (barcodes[0].rawValue || '').trim()
             if (rawValue) {
               processScannedSku(rawValue)
               closeCameraScanner()
@@ -1108,26 +1300,25 @@ function startCameraDetectionLoop() {
           }
         }
       } catch (e) {
-        // Frame error
+        // Ignore single-frame decode errors and continue scanning
       }
-      cameraAnimationId = requestAnimationFrame(detectFrame)
+      if (sessionId === cameraSessionToken && cameraScannerVisible.value) {
+        cameraScanTimer = setTimeout(detectFrame, 120)
+      }
     }
 
     detectFrame()
   } catch (e) {
     console.warn('BarcodeDetector init error:', e)
+    cameraReady.value = false
+    cameraError.value = 'Không khởi tạo được bộ giải mã mã vạch. Bạn vẫn có thể gõ/paste mã SKU bên dưới.'
+    cameraStatusText.value = 'Lỗi bộ giải mã'
   }
 }
 
 function closeCameraScanner() {
-  if (cameraAnimationId) {
-    cancelAnimationFrame(cameraAnimationId)
-    cameraAnimationId = null
-  }
-  if (cameraStream.value) {
-    cameraStream.value.getTracks().forEach((t) => t.stop())
-    cameraStream.value = null
-  }
+  cameraSessionToken++
+  stopCameraResources()
   cameraScannerVisible.value = false
 }
 
@@ -1899,11 +2090,61 @@ onUnmounted(() => {
   gap: 12px;
   align-items: center;
 
+  .camera-controls-bar {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+
+    .camera-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #475569;
+
+      .status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #94a3b8;
+      }
+
+      &.ready {
+        background: #ecfdf5;
+        color: #047857;
+        .status-dot {
+          background: #10b981;
+        }
+      }
+
+      &.error {
+        background: #fef2f2;
+        color: #b91c1c;
+        .status-dot {
+          background: #ef4444;
+        }
+      }
+    }
+
+    .camera-device-select {
+      flex: 1;
+      min-width: 170px;
+      max-width: 240px;
+    }
+  }
+
   .camera-viewport-wrap {
     position: relative;
     width: 100%;
     height: 280px;
-    background: var(--vea-theme, #409eff);
+    background: #0f172a;
     overflow: hidden;
     border-radius: 5px;
     display: flex;

@@ -1253,7 +1253,7 @@ const submitOrder = async () => {
 
     @media (max-width: 600px) {
       width: 100%;
-      height: 240px;
+      height: 196px;
     }
 
     img {
@@ -1261,6 +1261,11 @@ const submitOrder = async () => {
       height: 100%;
       object-fit: cover;
       display: block;
+
+      @media (max-width: 600px) {
+        object-fit: contain;
+        background: #eceff1;
+      }
     }
 
     .bag-media-fallback {
@@ -1281,6 +1286,10 @@ const submitOrder = async () => {
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
+
+    @media (max-width: 600px) {
+      padding: 14px;
+    }
   }
 
   .bag-item-top-row {

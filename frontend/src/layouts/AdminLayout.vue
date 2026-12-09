@@ -427,7 +427,8 @@ onUnmounted(() => {
 .vea-app-wrapper {
   display: flex;
   height: 100vh;
-  width: 100vw;
+  height: 100dvh;
+  width: 100%;
   overflow: hidden;
   background-color: #f0f2f5;
 }

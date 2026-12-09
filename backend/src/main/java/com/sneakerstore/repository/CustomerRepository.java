@@ -23,11 +23,17 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
     java.util.Optional<Customer> findFirstByEmailIgnoreCaseOrderByIdAsc(String email);
 
+    java.util.Optional<Customer> findFirstByEmailIgnoreCaseAndDeletedFalseOrderByIdAsc(String email);
+
     List<Customer> findAllByPhone(String phone);
 
     List<Customer> findAllByEmailIgnoreCase(String email);
 
     boolean existsByEmail(String email);
+
+    boolean existsByEmailIgnoreCaseAndDeletedFalse(String email);
+
+    boolean existsByEmailIgnoreCaseAndIdNotAndDeletedFalse(String email, Long id);
 
     @Query("SELECT c FROM Customer c WHERE c.deleted = false AND " +
            "(:keyword IS NULL OR :keyword = '' OR LOWER(c.customerCode) LIKE LOWER(CONCAT('%', :keyword, '%')) " +

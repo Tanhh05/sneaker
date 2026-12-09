@@ -71,9 +71,9 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public LoginResponse login(LoginRequest request) {
         String loginId = request.getUsername().trim();
-        // Cho phép đăng nhập linh hoạt bằng Username hoặc Email
+        // Cho phép đăng nhập linh hoạt bằng Username hoặc Email (không phân biệt hoa/thường)
         User user = userRepository.findByUsername(loginId)
-                .or(() -> userRepository.findByEmail(loginId))
+                .or(() -> userRepository.findByEmailIgnoreCase(loginId))
                 .orElseThrow(() -> new BadCredentialsException("Sai tên đăng nhập hoặc mật khẩu"));
 
         if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
@@ -107,9 +107,26 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException("Tên đăng nhập đã tồn tại trong hệ thống");
         }
 
-        String email = request.getEmail() != null ? request.getEmail().trim() : null;
-        if (email != null && !email.isBlank() && userRepository.existsByEmail(email)) {
+        String email = (request.getEmail() != null && !request.getEmail().isBlank())
+                ? request.getEmail().trim().toLowerCase()
+                : null;
+        String phone = (request.getPhone() != null && !request.getPhone().isBlank())
+                ? request.getPhone().trim()
+                : null;
+
+        if (email != null && userRepository.existsByEmailIgnoreCaseAndDeletedFalse(email)) {
             throw new BusinessException("Địa chỉ Email đã được sử dụng cho một tài khoản khác");
+        }
+
+        // Đảm bảo 1 khách hàng chỉ có 1 email duy nhất
+        if (email != null) {
+            Optional<Customer> existingByEmail = customerRepository.findFirstByEmailIgnoreCaseAndDeletedFalseOrderByIdAsc(email);
+            if (existingByEmail.isPresent()) {
+                Customer c = existingByEmail.get();
+                if (phone != null && c.getPhone() != null && !c.getPhone().equals(phone)) {
+                    throw new BusinessException("Địa chỉ Email đã được sử dụng bởi khách hàng khác: " + email);
+                }
+            }
         }
 
         Role customerRole = roleRepository.findByRoleCode("CUSTOMER")
@@ -125,17 +142,30 @@ public class AuthServiceImpl implements AuthService {
                 .passwordHash(passwordEncoder.encode(request.getPassword()))
                 .fullName(request.getFullName().trim())
                 .email(email)
-                .phone(request.getPhone() != null ? request.getPhone().trim() : null)
+                .phone(phone)
                 .status("ACTIVE")
                 .roles(new HashSet<>(Collections.singletonList(customerRole)))
                 .lastLoginAt(LocalDateTime.now())
                 .build();
         user = userRepository.save(user);
 
-        // Đồng bộ hoặc tạo bản ghi khách hàng tương ứng nếu có SĐT
-        if (request.getPhone() != null && !request.getPhone().isBlank()) {
-            String phone = request.getPhone().trim();
-            if (!customerRepository.existsByPhone(phone)) {
+        // Đồng bộ hoặc tạo bản ghi khách hàng tương ứng nếu có SĐT (tuyệt đối không tạo trùng email)
+        if (phone != null) {
+            Optional<Customer> existingByPhone = customerRepository.findFirstByPhoneOrderByIdAsc(phone);
+            if (existingByPhone.isPresent()) {
+                Customer c = existingByPhone.get();
+                if (email != null) {
+                    if (customerRepository.existsByEmailIgnoreCaseAndIdNotAndDeletedFalse(email, c.getId())) {
+                        throw new BusinessException("Địa chỉ Email đã được sử dụng bởi khách hàng khác: " + email);
+                    }
+                    c.setEmail(email);
+                }
+                c.setFullName(request.getFullName().trim());
+                if (request.getAddress() != null && !request.getAddress().isBlank()) {
+                    c.setAddress(request.getAddress().trim());
+                }
+                customerRepository.save(c);
+            } else {
                 Customer customer = Customer.builder()
                         .customerCode("KH" + (System.currentTimeMillis() % 1000000))
                         .fullName(request.getFullName().trim())
@@ -365,9 +395,15 @@ public class AuthServiceImpl implements AuthService {
 
     private void syncCustomerRecord(User user, String email, String fullName) {
         try {
-            Optional<Customer> existingCustomer = customerRepository.findFirstByEmailIgnoreCaseOrderByIdAsc(email);
+            String normalizedEmail = (email != null && !email.isBlank()) ? email.trim().toLowerCase() : null;
+            Optional<Customer> existingCustomer = normalizedEmail != null
+                    ? customerRepository.findFirstByEmailIgnoreCaseAndDeletedFalseOrderByIdAsc(normalizedEmail)
+                    : Optional.empty();
+            if (existingCustomer.isEmpty() && user.getPhone() != null && !user.getPhone().isBlank()) {
+                existingCustomer = customerRepository.findFirstByPhoneOrderByIdAsc(user.getPhone().trim());
+            }
             if (existingCustomer.isEmpty()) {
-                long phoneSuffix = Math.abs((email + user.getId()).hashCode()) % 100000000L;
+                long phoneSuffix = Math.abs(((normalizedEmail != null ? normalizedEmail : "u") + user.getId()).hashCode()) % 100000000L;
                 String generatedPhone = String.format("09%08d", phoneSuffix);
                 int phoneAttempt = 1;
                 while (customerRepository.existsByPhone(generatedPhone)) {
@@ -382,12 +418,12 @@ public class AuthServiceImpl implements AuthService {
                 Customer customer = Customer.builder()
                         .customerCode(code)
                         .fullName(fullName != null && !fullName.isBlank() ? fullName : user.getFullName())
-                        .email(email)
+                        .email(normalizedEmail)
                         .phone(user.getPhone() != null && !user.getPhone().isBlank() ? user.getPhone() : generatedPhone)
                         .status("ACTIVE")
                         .build();
                 customerRepository.save(customer);
-                log.info("Đã tự động lưu khách hàng mới vào DB Oracle CUSTOMERS: {} (Mã: {})", customer.getFullName(), code);
+                log.info("Đã tự động lưu khách hàng mới vào DB CUSTOMERS: {} (Mã: {})", customer.getFullName(), code);
             }
         } catch (Exception e) {
             log.warn("Lưu thông tin CUSTOMERS từ tài khoản Google thất bại: {}", e.getMessage());
@@ -430,10 +466,10 @@ public class AuthServiceImpl implements AuthService {
         String oldPhone = user.getPhone();
         String oldEmail = user.getEmail();
 
-        // Kiểm tra trùng lặp email nếu thay đổi
+        // Kiểm tra trùng lặp email nếu thay đổi (không phân biệt hoa/thường)
         if (request.getEmail() != null && !request.getEmail().isBlank()) {
-            String newEmail = request.getEmail().trim();
-            if (!newEmail.equalsIgnoreCase(oldEmail) && userRepository.existsByEmail(newEmail)) {
+            String newEmail = request.getEmail().trim().toLowerCase();
+            if (userRepository.existsByEmailIgnoreCaseAndIdNotAndDeletedFalse(newEmail, user.getId())) {
                 throw new BusinessException("Email đã được sử dụng bởi tài khoản khác");
             }
             user.setEmail(newEmail);
@@ -459,11 +495,12 @@ public class AuthServiceImpl implements AuthService {
 
         // Đồng bộ dữ liệu sang bản ghi Customer tương ứng (theo SĐT mới, SĐT cũ hoặc Email)
         String activePhone = savedUser.getPhone();
+        String activeEmail = savedUser.getEmail();
         if (activePhone != null && !activePhone.isBlank()) {
             Customer customer = customerRepository.findFirstByPhoneOrderByIdAsc(activePhone)
                     .or(() -> (oldPhone != null && !oldPhone.isBlank()) ? customerRepository.findFirstByPhoneOrderByIdAsc(oldPhone) : Optional.empty())
-                    .or(() -> (savedUser.getEmail() != null && !savedUser.getEmail().isBlank()) ? customerRepository.findFirstByEmailIgnoreCaseOrderByIdAsc(savedUser.getEmail()) : Optional.empty())
-                    .or(() -> (oldEmail != null && !oldEmail.isBlank()) ? customerRepository.findFirstByEmailIgnoreCaseOrderByIdAsc(oldEmail) : Optional.empty())
+                    .or(() -> (activeEmail != null && !activeEmail.isBlank()) ? customerRepository.findFirstByEmailIgnoreCaseAndDeletedFalseOrderByIdAsc(activeEmail) : Optional.empty())
+                    .or(() -> (oldEmail != null && !oldEmail.isBlank()) ? customerRepository.findFirstByEmailIgnoreCaseAndDeletedFalseOrderByIdAsc(oldEmail) : Optional.empty())
                     .orElseGet(() -> {
                         long count = customerRepository.count() + 1;
                         String code = String.format("KH%04d", count);
@@ -477,9 +514,18 @@ public class AuthServiceImpl implements AuthService {
                                 .build();
                     });
 
+            if (activeEmail != null && !activeEmail.isBlank()) {
+                boolean emailTaken = customer.getId() != null
+                        ? customerRepository.existsByEmailIgnoreCaseAndIdNotAndDeletedFalse(activeEmail, customer.getId())
+                        : customerRepository.existsByEmailIgnoreCaseAndDeletedFalse(activeEmail);
+                if (emailTaken) {
+                    throw new BusinessException("Địa chỉ email đã được sử dụng bởi khách hàng khác: " + activeEmail);
+                }
+            }
+
             customer.setFullName(savedUser.getFullName());
             customer.setPhone(activePhone);
-            customer.setEmail(savedUser.getEmail());
+            customer.setEmail(activeEmail);
             if (savedUser.getAddress() != null && !savedUser.getAddress().isBlank()) {
                 customer.setAddress(savedUser.getAddress());
             }

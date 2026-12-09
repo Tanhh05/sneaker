@@ -140,28 +140,58 @@ public class StoreServiceImpl implements StoreService {
     public StoreOrderResponse checkout(StoreOrderRequest request) {
         log.info("Khách hàng đang đặt hàng online: {}", request.getCustomerName());
 
-        // 1. Tìm hoặc tạo mới thông tin khách hàng theo số điện thoại
-        Customer customer = customerRepository.findFirstByPhoneOrderByIdAsc(request.getCustomerPhone().trim())
-                .orElseGet(() -> {
-                    String customerCode = generateCustomerCode();
-                    Customer newCustomer = Customer.builder()
-                            .customerCode(customerCode)
-                            .fullName(request.getCustomerName().trim())
-                            .phone(request.getCustomerPhone().trim())
-                            .email(request.getCustomerEmail() != null ? request.getCustomerEmail().trim() : null)
-                            .address(request.getShippingAddress().trim())
-                            .status(AppConstants.STATUS_ACTIVE)
-                            .build();
-                    return customerRepository.save(newCustomer);
-                });
+        // 1. Tìm hoặc tạo mới thông tin khách hàng (đảm bảo mỗi khách hàng chỉ có 1 địa chỉ email duy nhất)
+        String customerPhone = request.getCustomerPhone().trim();
+        String customerEmail = (request.getCustomerEmail() != null && !request.getCustomerEmail().trim().isEmpty())
+                ? request.getCustomerEmail().trim().toLowerCase()
+                : null;
 
-        // Cập nhật lại họ tên, email và địa chỉ mới nhất cho khách hàng
-        customer.setFullName(request.getCustomerName().trim());
-        customer.setAddress(request.getShippingAddress().trim());
-        if (request.getCustomerEmail() != null && !request.getCustomerEmail().trim().isEmpty()) {
-            customer.setEmail(request.getCustomerEmail().trim());
+        Customer customer = customerRepository.findFirstByPhoneOrderByIdAsc(customerPhone).orElse(null);
+        if (customer != null) {
+            if (customerEmail != null && customerRepository.existsByEmailIgnoreCaseAndIdNotAndDeletedFalse(customerEmail, customer.getId())) {
+                throw new BusinessException("Địa chỉ email '" + customerEmail + "' đã được sử dụng bởi khách hàng khác. Mỗi khách hàng chỉ sử dụng 1 địa chỉ email duy nhất.");
+            }
+            customer.setFullName(request.getCustomerName().trim());
+            customer.setAddress(request.getShippingAddress().trim());
+            if (customerEmail != null) {
+                customer.setEmail(customerEmail);
+            }
+            customer = customerRepository.save(customer);
+        } else {
+            Customer existingByEmail = customerEmail != null
+                    ? customerRepository.findFirstByEmailIgnoreCaseAndDeletedFalseOrderByIdAsc(customerEmail).orElse(null)
+                    : null;
+
+            if (existingByEmail != null) {
+                // Nếu chính chủ tài khoản đang đăng nhập dùng đúng email của mình để cập nhật SĐT mới (VD: đăng nhập Google) -> dùng lại hồ sơ KH đó, không tạo trùng
+                String currentUsername = SecurityUtils.getCurrentUsername();
+                boolean isLoggedInEmailOwner = currentUsername != null
+                        && !"SYSTEM".equalsIgnoreCase(currentUsername)
+                        && userRepository.findByUsername(currentUsername)
+                                .map(u -> u.getEmail() != null && u.getEmail().trim().equalsIgnoreCase(customerEmail))
+                                .orElse(false);
+
+                if (isLoggedInEmailOwner) {
+                    existingByEmail.setPhone(customerPhone);
+                    existingByEmail.setFullName(request.getCustomerName().trim());
+                    existingByEmail.setAddress(request.getShippingAddress().trim());
+                    customer = customerRepository.save(existingByEmail);
+                } else {
+                    throw new BusinessException("Địa chỉ email '" + customerEmail + "' đã được sử dụng bởi khách hàng khác. Mỗi khách hàng chỉ sử dụng 1 địa chỉ email duy nhất.");
+                }
+            } else {
+                String customerCode = generateCustomerCode();
+                Customer newCustomer = Customer.builder()
+                        .customerCode(customerCode)
+                        .fullName(request.getCustomerName().trim())
+                        .phone(customerPhone)
+                        .email(customerEmail)
+                        .address(request.getShippingAddress().trim())
+                        .status(AppConstants.STATUS_ACTIVE)
+                        .build();
+                customer = customerRepository.save(newCustomer);
+            }
         }
-        customerRepository.save(customer);
 
         // 2. Gộp sản phẩm trùng và kiểm tra tồn kho từng biến thể
         Map<Long, Integer> itemMap = new LinkedHashMap<>();

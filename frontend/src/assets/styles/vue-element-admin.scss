@@ -935,17 +935,40 @@ body.vea-admin-mode {
       }
     }
 
-    /* Smooth horizontal scroll for wide tables on narrow phones */
+    /* Smooth horizontal scroll for wide tables + touch-friendly icon buttons on narrow phones */
     .el-table {
       font-size: 12.5px;
+      max-width: 100%;
 
       .el-table__body-wrapper,
       .el-scrollbar__wrap {
         -webkit-overflow-scrolling: touch;
       }
+
+      .vea-icon-btn {
+        width: 34px !important;
+        height: 34px !important;
+        min-width: 34px !important;
+      }
     }
 
-    /* Pagination never overflows 375px screens */
+    /* Ensure filter bars / toolbars wrap cleanly without blowing out narrow screens */
+    .filter-bar,
+    .toolbar-row,
+    .header-actions,
+    .header-action-group {
+      flex-wrap: wrap !important;
+      max-width: 100%;
+    }
+
+    .filter-bar > *,
+    .filter-card .el-input,
+    .filter-card .el-select,
+    .filter-card .adha-quick-select {
+      max-width: 100% !important;
+    }
+
+    /* Pagination never overflows 360px/375px screens */
     .pagination-bar {
       flex-direction: column !important;
       align-items: center !important;
@@ -959,7 +982,8 @@ body.vea-admin-mode {
         justify-content: center;
         row-gap: 6px;
 
-        .el-pagination__sizes {
+        .el-pagination__sizes,
+        .el-pagination__jump {
           display: none;
         }
       }
@@ -976,8 +1000,9 @@ body.vea-admin-mode {
       }
       .el-dialog__body {
         padding: 14px !important;
-        max-height: 75dvh;
+        max-height: 76dvh;
         overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
       }
       .el-dialog__footer {
         padding: 10px 14px !important;
@@ -985,13 +1010,13 @@ body.vea-admin-mode {
     }
 
     .el-drawer {
-      width: 94vw !important;
-      max-width: 94vw !important;
+      width: min(92vw, 420px) !important;
+      max-width: 100vw !important;
+      height: 100dvh !important;
     }
 
     .el-popper.el-popover {
       max-width: calc(100vw - 16px) !important;
-      width: calc(100vw - 16px) !important;
       box-sizing: border-box;
     }
 
