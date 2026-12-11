@@ -151,16 +151,59 @@ class OrderServiceTest {
     }
 
     @Test
-    void createOrder_WhenCustomerMissing_ShouldThrowBusinessException() {
+    void createOrder_WhenIssueInvoiceWithoutCustomer_ShouldThrowBusinessException() {
         SalesOrderRequest.SalesOrderItemRequest item = new SalesOrderRequest.SalesOrderItemRequest();
         item.setProductVariantId(10L);
         item.setQuantity(1);
 
         SalesOrderRequest request = new SalesOrderRequest();
+        request.setIssueInvoice(true);
         request.setItems(List.of(item));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> orderService.createOrder(request));
         assertTrue(ex.getMessage().contains("thông tin khách hàng"));
+    }
+
+    @Test
+    void createOrder_WalkInGuestWithoutInvoice_ShouldSucceedWithoutIssuingInvoice() {
+        SalesOrderRequest.SalesOrderItemRequest item = new SalesOrderRequest.SalesOrderItemRequest();
+        item.setProductVariantId(10L);
+        item.setQuantity(1);
+
+        SalesOrderRequest request = new SalesOrderRequest();
+        request.setCustomerId(null);
+        request.setIssueInvoice(false);
+        request.setPaymentMethod("CASH");
+        request.setStatus("COMPLETED");
+        request.setItems(List.of(item));
+
+        when(variantRepository.findByIdIn(anyCollection())).thenReturn(List.of(sampleVariant));
+        when(salesOrderRepository.existsByOrderCodeIgnoreCase(anyString())).thenReturn(false);
+        when(paymentRepository.existsByPaymentCodeIgnoreCase(anyString())).thenReturn(false);
+        when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
+            SalesOrder so = inv.getArgument(0);
+            so.setId(101L);
+            return so;
+        });
+        when(salesOrderRepository.findWithHeaderById(101L)).thenReturn(Optional.of(
+                SalesOrder.builder()
+                        .id(101L)
+                        .orderCode("HD0101")
+                        .totalAmount(new BigDecimal("2950000"))
+                        .finalAmount(new BigDecimal("2950000"))
+                        .paymentMethod("CASH")
+                        .status("COMPLETED")
+                        .build()
+        ));
+        when(detailRepository.findBySalesOrderIdOrderByIdAsc(101L)).thenReturn(List.of());
+        when(paymentRepository.findBySalesOrderIdOrderByIdAsc(101L)).thenReturn(List.of());
+        when(historyRepository.findBySalesOrderIdOrderByChangedAtAscIdAsc(101L)).thenReturn(List.of());
+
+        SalesOrderDto result = orderService.createOrder(request);
+
+        assertNotNull(result);
+        assertEquals("HD0101", result.getOrderCode());
+        verify(invoiceServiceProvider, never()).getIfAvailable();
     }
 
     @Test

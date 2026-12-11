@@ -208,14 +208,17 @@ public class OrderServiceImpl implements OrderService {
         // Bước 1: Validation Logic (Khách hàng, nhân viên, trạng thái khởi tạo, phương thức thanh toán)
         String actor = SecurityUtils.getCurrentUsername();
 
-        if (request.getCustomerId() == null) {
-            throw new BusinessException("Vui lòng chọn hoặc thêm mới thông tin khách hàng trước khi thanh toán và xuất hóa đơn tại quầy");
+        boolean shouldIssueInvoice = Boolean.TRUE.equals(request.getIssueInvoice());
+        Customer customer = null;
+        if (request.getCustomerId() != null) {
+            customer = customerRepository.findById(request.getCustomerId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng với ID: " + request.getCustomerId()));
         }
-        Customer customer = customerRepository.findById(request.getCustomerId())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng với ID: " + request.getCustomerId()));
-        if (customer.getFullName() == null || customer.getFullName().isBlank()
-                || customer.getPhone() == null || customer.getPhone().isBlank()) {
-            throw new BusinessException("Thông tin khách hàng chưa đầy đủ (cần có Họ tên và Số điện thoại) để xuất hóa đơn");
+        if (shouldIssueInvoice) {
+            if (customer == null || customer.getFullName() == null || customer.getFullName().isBlank()
+                    || customer.getPhone() == null || customer.getPhone().isBlank()) {
+                throw new BusinessException("Vui lòng chọn hoặc thêm mới thông tin khách hàng (Họ tên, Số điện thoại) để xuất hóa đơn tại quầy");
+            }
         }
 
         Employee employee = resolveEmployee(request.getEmployeeId(), actor);
@@ -341,8 +344,8 @@ public class OrderServiceImpl implements OrderService {
                 .updatedBy(actor)
                 .build());
 
-        // Bước 4.5: Tự động phát sinh hóa đơn bán lẻ (KHÔNG có thông tin thuế) khi đơn bán tại quầy hoàn thành (COMPLETED)
-        if (AppConstants.ORDER_COMPLETED.equals(initialStatus)) {
+        // Bước 4.5: Chỉ phát sinh hóa đơn bán lẻ (KHÔNG có thông tin thuế) khi đơn hoàn thành VÀ thu ngân tích chọn xuất hóa đơn
+        if (AppConstants.ORDER_COMPLETED.equals(initialStatus) && shouldIssueInvoice) {
             InvoiceService invService = invoiceServiceProvider.getIfAvailable();
             if (invService != null) {
                 InvoiceIssueRequest invCfg = InvoiceIssueRequest.builder()

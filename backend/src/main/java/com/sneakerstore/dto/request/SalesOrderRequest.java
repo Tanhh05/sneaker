@@ -10,7 +10,6 @@ import java.util.List;
 
 @Data
 public class SalesOrderRequest {
-    @NotNull(message = "Vui lòng chọn thông tin khách hàng trước khi thanh toán và xuất hóa đơn")
     private Long customerId;
     private Long employeeId;
     private String paymentMethod = "CASH";
@@ -18,6 +17,9 @@ public class SalesOrderRequest {
     private String note;
     private String paymentReference;
     private String voucherCode;
+
+    // Chỉ phát hành hóa đơn bán lẻ (không thuế) khi thu ngân tích chọn xuất hóa đơn (bắt buộc có thông tin khách hàng)
+    private Boolean issueInvoice = false;
 
     // Tùy chọn phát hành hóa đơn VAT ngay tại POS
     private String invoiceType; // RETAIL (mặc định) hoặc VAT

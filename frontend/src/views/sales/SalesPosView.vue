@@ -238,10 +238,10 @@
 
           <!-- Scrollable Middle Body: Customer + Cart Items (never squished!) + Checkout Options -->
           <div class="pos-cart-scroll-body">
-            <!-- Customer Selection + Quick Add Customer (BẮT BUỘC) -->
+            <!-- Customer Selection + Quick Add Customer (Bắt buộc khi tích chọn Xuất hóa đơn) -->
             <div class="customer-box">
               <div class="box-label">
-                Khách hàng mua tại quầy <span style="color: #dc2626">*</span>:
+                Khách hàng mua tại quầy <span v-if="checkoutForm.issueInvoice" style="color: #dc2626">*</span>:
               </div>
               <div class="cust-row">
                 <QuickSelect
@@ -251,7 +251,7 @@
                   :label-key="(c) => `${c.fullName} - ${c.phone} (${c.customerCode})`"
                   :search-keys="['fullName', 'phone', 'customerCode']"
                   clearable
-                  placeholder="Chọn khách hàng (Bắt buộc để xuất hóa đơn) *"
+                  :placeholder="checkoutForm.issueInvoice ? 'Chọn khách hàng (Bắt buộc khi xuất hóa đơn) *' : 'Khách lẻ tại quầy (Hoặc tìm theo tên/SĐT)'"
                   search-placeholder="Tìm nhanh tên, SĐT hoặc mã KH..."
                   style="flex: 1"
                 />
@@ -259,8 +259,8 @@
                   + Khách mới
                 </button>
               </div>
-              <div v-if="!checkoutForm.customerId" style="margin-top: 4px; font-size: 11px; color: #dc2626;">
-                * Vui lòng chọn hoặc thêm mới thông tin khách hàng để thanh toán &amp; xuất hóa đơn.
+              <div v-if="checkoutForm.issueInvoice && !checkoutForm.customerId" style="margin-top: 4px; font-size: 11px; color: #dc2626;">
+                * Bạn đang chọn xuất hóa đơn — vui lòng chọn hoặc thêm mới thông tin khách hàng.
               </div>
             </div>
 
@@ -431,6 +431,16 @@
                     </div>
                   </div>
                 </div>
+
+                <!-- Tùy chọn xuất hóa đơn bán lẻ (không có thông tin thuế; bắt buộc có khách hàng) -->
+                <div v-if="checkoutForm.status === 'COMPLETED'" style="margin-top: 6px; padding: 8px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 5px;">
+                  <el-checkbox v-model="checkoutForm.issueInvoice">
+                    <strong style="font-size: 12px; color: #303133">Xuất hóa đơn bán lẻ (không có thông tin thuế)</strong>
+                  </el-checkbox>
+                  <div style="font-size: 11px; color: #64748b; margin-top: 2px;">
+                    Khách lẻ không lấy hóa đơn có thể bỏ tích để thanh toán nhanh; tích chọn sẽ bắt buộc có thông tin khách hàng.
+                  </div>
+                </div>
               </el-form>
             </div>
           </div>
@@ -462,7 +472,8 @@
               @click="submitSaleOrder"
             >
               <span v-if="submitting">ĐANG TẠO ĐƠN HÀNG...</span>
-              <span v-else>XÁC NHẬN ĐƠN HÀNG &amp; XUẤT HÓA ĐƠN</span>
+              <span v-else-if="checkoutForm.status === 'COMPLETED' && checkoutForm.issueInvoice">XÁC NHẬN ĐƠN HÀNG &amp; XUẤT HÓA ĐƠN</span>
+              <span v-else>XÁC NHẬN THANH TOÁN ĐƠN HÀNG</span>
             </button>
           </div>
         </div>
@@ -615,7 +626,8 @@ const checkoutForm = reactive({
   paymentMethod: 'CASH',
   status: 'COMPLETED',
   paymentReference: '',
-  note: ''
+  note: '',
+  issueInvoice: false
 })
 
 // Quick customer modal
@@ -868,24 +880,28 @@ async function loadVatConfig() {
 
 async function submitSaleOrder() {
   if (cart.value.length === 0) return
-  if (!checkoutForm.customerId) {
-    ElMessage.warning('Vui lòng chọn hoặc thêm mới thông tin khách hàng trước khi thanh toán và xuất hóa đơn!')
-    return
-  }
-  const selectedCust = customers.value.find((c) => c.id === checkoutForm.customerId)
-  if (!selectedCust || !selectedCust.fullName?.trim() || !selectedCust.phone?.trim()) {
-    ElMessage.warning('Thông tin khách hàng chưa đầy đủ (cần có Họ tên và Số điện thoại) để xuất hóa đơn!')
-    return
+  const shouldIssueInvoice = checkoutForm.status === 'COMPLETED' && checkoutForm.issueInvoice
+  if (shouldIssueInvoice) {
+    if (!checkoutForm.customerId) {
+      ElMessage.warning('Vui lòng chọn hoặc thêm mới thông tin khách hàng trước khi xuất hóa đơn!')
+      return
+    }
+    const selectedCust = customers.value.find((c) => c.id === checkoutForm.customerId)
+    if (!selectedCust || !selectedCust.fullName?.trim() || !selectedCust.phone?.trim()) {
+      ElMessage.warning('Thông tin khách hàng chưa đầy đủ (cần có Họ tên và Số điện thoại) để xuất hóa đơn!')
+      return
+    }
   }
   submitting.value = true
   try {
     const payload = {
-      customerId: checkoutForm.customerId,
+      customerId: checkoutForm.customerId || null,
       paymentMethod: checkoutForm.paymentMethod,
       status: checkoutForm.status,
       paymentReference: checkoutForm.paymentReference || null,
       voucherCode: appliedPosVoucher.value?.appliedCode || null,
       note: checkoutForm.note || 'Bán hàng trực tiếp tại quầy POS',
+      issueInvoice: shouldIssueInvoice,
       invoiceType: 'RETAIL',
       items: cart.value.map((i) => ({
         productVariantId: i.variant.id,
@@ -896,15 +912,18 @@ async function submitSaleOrder() {
     createdOrder.value = res.data
     ElMessage.success(
       `Đã tạo đơn hàng ${createdOrder.value.orderCode}` +
-        (checkoutForm.status === 'COMPLETED'
-          ? ' & tự động phát hành hóa đơn bán lẻ!'
+        (shouldIssueInvoice
+          ? ' & phát hành hóa đơn bán lẻ!'
           : ' thành công!')
     )
     cart.value = []
     clearPosVoucher()
     checkoutForm.note = ''
     checkoutForm.paymentReference = ''
-    invoiceVisible.value = true
+    checkoutForm.issueInvoice = false
+    if (shouldIssueInvoice) {
+      invoiceVisible.value = true
+    }
     await loadCatalog()
   } finally {
     submitting.value = false
