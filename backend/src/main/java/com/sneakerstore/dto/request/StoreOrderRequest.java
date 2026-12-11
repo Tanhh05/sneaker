@@ -1,6 +1,7 @@
 package com.sneakerstore.dto.request;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -24,6 +25,8 @@ public class StoreOrderRequest {
     @NotBlank(message = "Số điện thoại không được để trống")
     private String customerPhone;
 
+    @NotBlank(message = "Địa chỉ email không được để trống")
+    @Email(message = "Địa chỉ email không đúng định dạng")
     private String customerEmail;
 
     @NotBlank(message = "Địa chỉ nhận hàng không được để trống")

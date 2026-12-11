@@ -268,11 +268,19 @@ public class InvoiceServiceImpl implements InvoiceService {
         String notePhone = extractFromOrderNote(order.getNote(), "SĐT");
         String noteAddress = extractFromOrderNote(order.getNote(), "Đ/C nhận");
 
+        // Với đơn hàng tại quầy (POS): bắt buộc phải có thông tin khách hàng (Họ tên, SĐT) mới được xuất hóa đơn
+        if ("POS".equals(channel)) {
+            if (cust == null || cust.getFullName() == null || cust.getFullName().isBlank()
+                    || cust.getPhone() == null || cust.getPhone().isBlank()) {
+                throw new BusinessException("Đơn hàng tại quầy bắt buộc phải có thông tin khách hàng (Họ tên, Số điện thoại) mới được xuất hóa đơn");
+            }
+        }
+
         String custName = firstNonBlank(
                 cfg != null ? cfg.getCustomerName() : null,
                 "ONLINE".equals(channel) ? noteReceiver : null,
                 cust != null ? cust.getFullName() : null,
-                "Khách lẻ tại quầy");
+                "Khách hàng");
         String custPhone = firstNonBlank(
                 cfg != null ? cfg.getCustomerPhone() : null,
                 "ONLINE".equals(channel) ? notePhone : null,
@@ -287,21 +295,24 @@ public class InvoiceServiceImpl implements InvoiceService {
                 "ONLINE".equals(channel) ? noteAddress : null,
                 cust != null ? cust.getAddress() : null,
                 null);
-        String companyName = cfg != null ? trimOrNull(cfg.getCompanyName()) : null;
-        String taxCode = cfg != null ? trimOrNull(cfg.getTaxCode()) : null;
+        boolean isPosRetailNoTax = "POS".equals(channel) && !"VAT".equalsIgnoreCase(invoiceType);
+        String companyName = isPosRetailNoTax ? null : (cfg != null ? trimOrNull(cfg.getCompanyName()) : null);
+        String taxCode = isPosRetailNoTax ? null : (cfg != null ? trimOrNull(cfg.getTaxCode()) : null);
 
         if (custEmail != null && !EMAIL_PATTERN.matcher(custEmail).matches()) {
             throw new BusinessException("Email nhận hóa đơn không đúng định dạng: " + custEmail);
         }
 
         BigDecimal dbPosVatRate = resolveDbPosVatRate();
-        // Với kênh POS, luôn ép dùng thuế suất VAT cấu hình động từ DB (không cho phép sửa từ giao diện, kể cả Admin)
-        BigDecimal defaultRate = "POS".equals(channel)
-                ? dbPosVatRate
-                : normalizeTaxRate(cfg != null && cfg.getDefaultTaxRate() != null
-                        ? cfg.getDefaultTaxRate()
-                        : dbPosVatRate);
-        boolean taxIncluded = cfg == null || cfg.getTaxIncluded() == null || cfg.getTaxIncluded();
+        // Hóa đơn bán lẻ tại quầy (POS) KHÔNG có thông tin thuế (thuế suất = 0%)
+        BigDecimal defaultRate = isPosRetailNoTax
+                ? BigDecimal.ZERO
+                : ("POS".equals(channel)
+                        ? dbPosVatRate
+                        : normalizeTaxRate(cfg != null && cfg.getDefaultTaxRate() != null
+                                ? cfg.getDefaultTaxRate()
+                                : dbPosVatRate));
+        boolean taxIncluded = !isPosRetailNoTax && (cfg == null || cfg.getTaxIncluded() == null || cfg.getTaxIncluded());
 
         Map<Long, InvoiceIssueRequest.ItemTaxOverride> overrideMap = new HashMap<>();
         if (cfg != null && cfg.getItemTaxOverrides() != null) {

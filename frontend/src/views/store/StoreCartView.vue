@@ -300,7 +300,7 @@
               </div>
 
               <div class="form-row-2">
-                <el-form-item :label="isEn ? 'Email (for receipt & tracking)' : 'Email (nhận hóa đơn & vận đơn)'" prop="customerEmail">
+                <el-form-item :label="isEn ? 'Email * (for receipt & tracking)' : 'Email * (nhận hóa đơn & vận đơn)'" prop="customerEmail">
                   <el-input v-model="form.customerEmail" placeholder="example@email.com" />
                 </el-form-item>
                 <el-form-item :label="isEn ? 'Delivery Note (optional)' : 'Ghi chú giao hàng (tùy chọn)'" prop="note">
@@ -487,8 +487,8 @@
                     <div class="v-ticket-left">
                       <div class="v-code-line">
                         <strong>{{ v.code }}</strong>
-                        <span class="v-tag" :class="v.sourceType === 'PERSONAL' ? 'personal' : 'public'">
-                          {{ v.sourceType === 'PERSONAL' ? (isEn ? 'MEMBER' : 'CÁ NHÂN') : (isEn ? 'PUBLIC' : 'CÔNG KHAI') }}
+                        <span class="v-tag public">
+                          {{ isEn ? 'PUBLIC' : 'CÔNG KHAI' }}
                         </span>
                       </div>
                       <div class="v-desc">
@@ -949,6 +949,10 @@ const rules = computed(() => ({
     { required: true, message: isEn.value ? 'Please enter phone number' : 'Vui lòng nhập số điện thoại', trigger: 'blur' },
     { pattern: /^[0-9]{9,11}$/, message: isEn.value ? 'Invalid phone number format' : 'Số điện thoại không đúng định dạng', trigger: 'blur' }
   ],
+  customerEmail: [
+    { required: true, message: isEn.value ? 'Please enter email address' : 'Vui lòng nhập địa chỉ email', trigger: 'blur' },
+    { type: 'email', message: isEn.value ? 'Invalid email address format' : 'Địa chỉ email không đúng định dạng', trigger: ['blur', 'change'] }
+  ],
   provinceCode: [{ required: true, message: isEn.value ? 'Select province/city' : 'Vui lòng chọn Tỉnh / Thành phố', trigger: 'change' }],
   districtCode: [{ required: true, message: isEn.value ? 'Select district' : 'Vui lòng chọn Quận / Huyện', trigger: 'change' }],
   wardCode: [{ required: true, message: isEn.value ? 'Select ward' : 'Vui lòng chọn Phường / Xã', trigger: 'change' }],
@@ -1002,7 +1006,7 @@ const submitOrder = async () => {
       const payload = {
         customerName: form.customerName,
         customerPhone: form.customerPhone,
-        customerEmail: form.customerEmail || null,
+        customerEmail: form.customerEmail.trim(),
         shippingAddress: finalAddress,
         provinceName: form.provinceName || null,
         districtName: form.districtName || null,

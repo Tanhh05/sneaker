@@ -140,11 +140,14 @@ public class StoreServiceImpl implements StoreService {
     public StoreOrderResponse checkout(StoreOrderRequest request) {
         log.info("Khách hàng đang đặt hàng online: {}", request.getCustomerName());
 
-        // 1. Tìm hoặc tạo mới thông tin khách hàng (đảm bảo mỗi khách hàng chỉ có 1 địa chỉ email duy nhất)
+        // 1. Tìm hoặc tạo mới thông tin khách hàng (bắt buộc có email & mỗi khách hàng chỉ có 1 địa chỉ email duy nhất)
         String customerPhone = request.getCustomerPhone().trim();
         String customerEmail = (request.getCustomerEmail() != null && !request.getCustomerEmail().trim().isEmpty())
                 ? request.getCustomerEmail().trim().toLowerCase()
                 : null;
+        if (customerEmail == null) {
+            throw new BusinessException("Vui lòng nhập địa chỉ email để đặt hàng trực tuyến");
+        }
 
         Customer customer = customerRepository.findFirstByPhoneOrderByIdAsc(customerPhone).orElse(null);
         if (customer != null) {

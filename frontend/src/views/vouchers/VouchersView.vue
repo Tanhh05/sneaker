@@ -2,21 +2,13 @@
   <div class="page-container vouchers-page">
     <div class="page-header">
       <div class="page-title-group">
-        <h2 class="page-title">Quản lý Voucher &amp; Khuyến Mãi Tự Động</h2>
-        <p class="page-subtitle">Định nghĩa mã giảm giá đa kênh (POS &amp; Online), cấu hình quy tắc tặng thưởng động và theo dõi nhật ký sử dụng</p>
+        <h2 class="page-title">Quản lý Voucher &amp; Khuyến Mãi</h2>
+        <p class="page-subtitle">Định nghĩa mã giảm giá công khai đa kênh (POS &amp; Online) và theo dõi nhật ký sử dụng</p>
       </div>
       <div class="header-actions" v-if="canManage">
         <el-button v-if="activeTab === 'vouchers'" type="primary" @click="openCreateVoucher">
           <el-icon style="margin-right: 6px"><Plus /></el-icon> Tạo Voucher mới
         </el-button>
-        <template v-else-if="activeTab === 'rules'">
-          <el-button plain :loading="scanningExpiry" @click="handleRunExpiryScan">
-            <el-icon style="margin-right: 6px"><Bell /></el-icon> Quét nhắc hết hạn ngay
-          </el-button>
-          <el-button type="primary" @click="openCreateRule">
-            <el-icon style="margin-right: 6px"><Plus /></el-icon> Thêm quy tắc thưởng
-          </el-button>
-        </template>
       </div>
     </div>
 
@@ -45,12 +37,6 @@
                 <el-select v-model="vFilters.discountType" placeholder="Hình thức giảm" clearable style="width: 100%" @change="loadVouchers">
                   <el-option label="Giảm theo %" value="PERCENT" />
                   <el-option label="Giảm cố định" value="FIXED" />
-                </el-select>
-              </el-col>
-              <el-col :xs="12" :sm="4" :md="3">
-                <el-select v-model="vFilters.voucherType" placeholder="Loại voucher" clearable style="width: 100%" @change="loadVouchers">
-                  <el-option label="Công khai (Public)" value="PUBLIC" />
-                  <el-option label="Cá nhân (Private)" value="PRIVATE" />
                 </el-select>
               </el-col>
               <el-col :xs="12" :sm="4" :md="3">
@@ -193,98 +179,7 @@
           </div>
         </el-tab-pane>
 
-        <!-- TAB 2: DYNAMIC TRIGGER RULES -->
-        <el-tab-pane label="Quy tắc Tặng Thưởng Động" name="rules">
-          <div class="rule-intro-banner">
-            <strong>Cơ chế tự động:</strong> Khi đơn hàng chuyển sang trạng thái <strong>Hoàn thành (COMPLETED)</strong>, hệ thống tự động đối chiếu toàn bộ quy tắc đang kích hoạt để cấp voucher vào <em>Kho Voucher cá nhân</em> của khách hàng và gửi Email chúc mừng. Tác vụ quét định kỳ chạy lúc 08:00 mỗi ngày để nhắc nhở voucher sắp hết hạn (trước 3 ngày và 1 ngày).
-          </div>
-
-          <el-table :data="rules" v-loading="loadingRules" stripe border style="width: 100%">
-            <template #empty>
-              <el-empty description="Chưa có quy tắc thưởng động nào" :image-size="80" />
-            </template>
-            <el-table-column label="Tên quy tắc" min-width="210">
-              <template #default="{ row }">
-                <div class="v-name-cell">
-                  <strong>{{ row.ruleName }}</strong>
-                  <span v-if="row.description" class="v-desc">{{ row.description }}</span>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="Điều kiện kích hoạt" width="210">
-              <template #default="{ row }">
-                <el-tag type="info" effect="plain">{{ triggerTypeLabel(row.triggerType) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="Ngưỡng đạt mốc" width="150" align="right">
-              <template #default="{ row }">
-                <strong>
-                  {{ row.triggerType === 'ORDER_COUNT' ? `${Number(row.thresholdValue)} đơn hàng` : formatCurrency(row.thresholdValue) }}
-                </strong>
-              </template>
-            </el-table-column>
-            <el-table-column label="Voucher phần thưởng" min-width="200">
-              <template #default="{ row }">
-                <div class="v-name-cell">
-                  <div>
-                    <span class="code-badge">{{ row.voucherCode }}</span>
-                    <span style="margin-left: 6px; font-weight: 600">{{ row.voucherName }}</span>
-                  </div>
-                  <span class="v-desc">{{ row.voucherDiscountSummary }}</span>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="Giới hạn / Hạn dùng" width="155" align="center">
-              <template #default="{ row }">
-                <div>Tối đa <strong>{{ row.maxAwardsPerCustomer }}</strong> lần/KH</div>
-                <div class="sub-hint">Hiệu lực {{ row.validityDays }} ngày</div>
-              </template>
-            </el-table-column>
-            <el-table-column label="Trạng thái" width="115" align="center">
-              <template #default="{ row }">
-                <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
-                  {{ row.status === 'ACTIVE' ? 'Đang chạy' : 'Tạm ngưng' }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column v-if="canManage" label="Thao tác" width="130" fixed="right" align="center" class-name="small-padding fixed-width">
-              <template #default="{ row }">
-                <div class="vea-table-actions">
-                  <el-tooltip content="Chỉnh sửa quy tắc" placement="top" :show-after="200">
-                    <el-button size="small" class="vea-icon-btn vea-icon-primary" aria-label="Sửa quy tắc" @click="openEditRule(row)">
-                      <el-icon><Edit /></el-icon>
-                    </el-button>
-                  </el-tooltip>
-                  <el-tooltip :content="row.status === 'ACTIVE' ? 'Tạm ngưng quy tắc' : 'Bật quy tắc'" placement="top" :show-after="200">
-                    <el-button
-                      size="small"
-                      :class="['vea-icon-btn', row.status === 'ACTIVE' ? 'vea-icon-warning' : 'vea-icon-success']"
-                      :aria-label="row.status === 'ACTIVE' ? 'Ngưng quy tắc' : 'Bật quy tắc'"
-                      @click="toggleRuleStatus(row)"
-                    >
-                      <el-icon>
-                        <CircleClose v-if="row.status === 'ACTIVE'" />
-                        <CircleCheck v-else />
-                      </el-icon>
-                    </el-button>
-                  </el-tooltip>
-                  <el-tooltip v-if="authStore.isAdmin" content="Xóa mềm quy tắc" placement="top" :show-after="200">
-                    <el-button
-                      size="small"
-                      class="vea-icon-btn vea-icon-danger"
-                      aria-label="Xóa mềm quy tắc"
-                      @click="handleSoftDeleteRule(row)"
-                    >
-                      <el-icon><Delete /></el-icon>
-                    </el-button>
-                  </el-tooltip>
-                </div>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
-
-        <!-- TAB 3: VOUCHER USAGE AUDIT LOG -->
+        <!-- TAB 2: VOUCHER USAGE AUDIT LOG (Đã bỏ Voucher cá nhân & Quy tắc tặng cá nhân) -->
         <el-tab-pane label="Nhật ký Sử dụng Voucher" name="usages">
           <div class="filter-bar">
             <el-row :gutter="10">
@@ -458,7 +353,7 @@
         </el-row>
 
         <el-row :gutter="14">
-          <el-col :span="8">
+          <el-col :span="12">
             <el-form-item label="Kênh áp dụng (*)" prop="channel">
               <el-select v-model="voucherForm.channel" style="width: 100%">
                 <el-option label="Tất cả kênh (ALL)" value="ALL" />
@@ -467,15 +362,7 @@
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="8">
-            <el-form-item label="Loại Voucher (*)" prop="voucherType">
-              <el-select v-model="voucherForm.voucherType" style="width: 100%">
-                <el-option label="Công khai (PUBLIC)" value="PUBLIC" />
-                <el-option label="Thưởng cá nhân (PRIVATE)" value="PRIVATE" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="8">
+          <el-col :span="12">
             <el-form-item label="Trạng thái">
               <el-select v-model="voucherForm.status" style="width: 100%">
                 <el-option label="ACTIVE" value="ACTIVE" />

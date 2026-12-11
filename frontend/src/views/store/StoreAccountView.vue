@@ -273,8 +273,8 @@
                 <span>
                   {{
                     isEn
-                      ? 'Notify me about Black Friday sales, limited sneaker releases & personal member vouchers.'
-                      : 'Nhận thông báo ưu đãi Black Friday, đợt phát hành sneaker giới hạn và voucher hội viên.'
+                      ? 'Notify me about Black Friday sales, limited sneaker releases & store promotions.'
+                      : 'Nhận thông báo ưu đãi Black Friday, đợt phát hành sneaker giới hạn và chương trình khuyến mãi.'
                   }}
                 </span>
               </label>

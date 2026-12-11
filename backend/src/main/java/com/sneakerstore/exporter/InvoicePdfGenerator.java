@@ -58,10 +58,17 @@ public class InvoicePdfGenerator {
             header.setWidthPercentage(100);
             header.setWidths(new float[]{60f, 40f});
 
+            boolean isVat = "VAT".equalsIgnoreCase(invoice.getInvoiceType());
+            boolean showTaxInfo = isVat || (!"POS".equalsIgnoreCase(invoice.getSaleChannel())
+                    && invoice.getTaxAmount() != null
+                    && invoice.getTaxAmount().compareTo(BigDecimal.ZERO) > 0);
+
             PdfPCell leftCell = new PdfPCell();
             leftCell.setBorder(Rectangle.NO_BORDER);
             leftCell.addElement(new Paragraph(txt(storeName, unicodeReady), titleFont));
-            leftCell.addElement(new Paragraph(txt("MST: " + storeTaxCode, unicodeReady), regularFont));
+            if (showTaxInfo) {
+                leftCell.addElement(new Paragraph(txt("MST: " + storeTaxCode, unicodeReady), regularFont));
+            }
             leftCell.addElement(new Paragraph(txt("Địa chỉ: " + storeAddress, unicodeReady), regularFont));
             leftCell.addElement(new Paragraph(txt("Hotline: " + storeHotline, unicodeReady), regularFont));
             header.addCell(leftCell);
@@ -69,7 +76,6 @@ public class InvoicePdfGenerator {
             PdfPCell rightCell = new PdfPCell();
             rightCell.setBorder(Rectangle.NO_BORDER);
             rightCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
-            boolean isVat = "VAT".equalsIgnoreCase(invoice.getInvoiceType());
             String docTitle = isVat ? "HÓA ĐƠN GIÁ TRỊ GIA TĂNG (VAT)" : "HÓA ĐƠN BÁN LẺ";
             Paragraph pDocTitle = new Paragraph(txt(docTitle, unicodeReady), subTitleFont);
             pDocTitle.setAlignment(Element.ALIGN_RIGHT);
@@ -109,12 +115,16 @@ public class InvoicePdfGenerator {
 
             doc.add(new Paragraph(" "));
 
-            // Details table
-            PdfPTable itemsTable = new PdfPTable(7);
+            // Details table (hide VAT column for POS retail invoices without tax)
+            PdfPTable itemsTable = new PdfPTable(showTaxInfo ? 7 : 6);
             itemsTable.setWidthPercentage(100);
-            itemsTable.setWidths(new float[]{6f, 28f, 16f, 8f, 14f, 10f, 18f});
+            itemsTable.setWidths(showTaxInfo
+                    ? new float[]{6f, 28f, 16f, 8f, 14f, 10f, 18f}
+                    : new float[]{6f, 34f, 18f, 8f, 16f, 18f});
 
-            String[] cols = {"#", "Sản phẩm", "Biến thể", "SL", "Đơn giá", "VAT", "Thành tiền"};
+            String[] cols = showTaxInfo
+                    ? new String[]{"#", "Sản phẩm", "Biến thể", "SL", "Đơn giá", "VAT", "Thành tiền"}
+                    : new String[]{"#", "Sản phẩm", "Biến thể", "SL", "Đơn giá", "Thành tiền"};
             for (String col : cols) {
                 PdfPCell c = new PdfPCell(new Phrase(txt(col, unicodeReady), thFont));
                 c.setBackgroundColor(new Color(15, 23, 42));
@@ -130,7 +140,9 @@ public class InvoicePdfGenerator {
                 addDataCell(itemsTable, safe(d.getVariantLabel()), regularFont, Element.ALIGN_LEFT, unicodeReady);
                 addDataCell(itemsTable, String.valueOf(d.getQuantity()), regularFont, Element.ALIGN_CENTER, unicodeReady);
                 addDataCell(itemsTable, fmtVnd(d.getUnitPrice()), regularFont, Element.ALIGN_RIGHT, unicodeReady);
-                addDataCell(itemsTable, d.getTaxRate().stripTrailingZeros().toPlainString() + "%", regularFont, Element.ALIGN_CENTER, unicodeReady);
+                if (showTaxInfo) {
+                    addDataCell(itemsTable, d.getTaxRate().stripTrailingZeros().toPlainString() + "%", regularFont, Element.ALIGN_CENTER, unicodeReady);
+                }
                 addDataCell(itemsTable, fmtVnd(d.getLineTotal()), boldFont, Element.ALIGN_RIGHT, unicodeReady);
             }
             doc.add(itemsTable);
@@ -143,10 +155,14 @@ public class InvoicePdfGenerator {
             summary.setHorizontalAlignment(Element.ALIGN_RIGHT);
             summary.setWidths(new float[]{55f, 45f});
 
-            addSummaryRow(summary, "Tiền hàng trước thuế:", fmtVnd(invoice.getSubtotal()), regularFont, regularFont, unicodeReady);
+            addSummaryRow(summary, showTaxInfo ? "Tiền hàng trước thuế:" : "Tổng tiền hàng:", fmtVnd(invoice.getSubtotal()), regularFont, regularFont, unicodeReady);
             addSummaryRow(summary, "Chiết khấu / Giảm giá:", "-" + fmtVnd(invoice.getDiscountAmount()), regularFont, regularFont, unicodeReady);
-            addSummaryRow(summary, "Phí vận chuyển:", fmtVnd(invoice.getShippingFee()), regularFont, regularFont, unicodeReady);
-            addSummaryRow(summary, "Tiền thuế GTGT (" + invoice.getTaxRate().stripTrailingZeros().toPlainString() + "%):", fmtVnd(invoice.getTaxAmount()), regularFont, regularFont, unicodeReady);
+            if (invoice.getShippingFee() != null && invoice.getShippingFee().compareTo(BigDecimal.ZERO) > 0) {
+                addSummaryRow(summary, "Phí vận chuyển:", fmtVnd(invoice.getShippingFee()), regularFont, regularFont, unicodeReady);
+            }
+            if (showTaxInfo) {
+                addSummaryRow(summary, "Tiền thuế GTGT (" + invoice.getTaxRate().stripTrailingZeros().toPlainString() + "%):", fmtVnd(invoice.getTaxAmount()), regularFont, regularFont, unicodeReady);
+            }
             addSummaryRow(summary, "TỔNG THANH TOÁN:", fmtVnd(invoice.getTotalAmount()), boldFont, subTitleFont, unicodeReady);
             doc.add(summary);
 

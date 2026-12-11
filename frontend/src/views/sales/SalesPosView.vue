@@ -238,9 +238,11 @@
 
           <!-- Scrollable Middle Body: Customer + Cart Items (never squished!) + Checkout Options -->
           <div class="pos-cart-scroll-body">
-            <!-- Customer Selection + Quick Add Customer -->
+            <!-- Customer Selection + Quick Add Customer (BẮT BUỘC) -->
             <div class="customer-box">
-              <div class="box-label">Khách hàng mua tại quầy:</div>
+              <div class="box-label">
+                Khách hàng mua tại quầy <span style="color: #dc2626">*</span>:
+              </div>
               <div class="cust-row">
                 <QuickSelect
                   v-model="checkoutForm.customerId"
@@ -249,13 +251,16 @@
                   :label-key="(c) => `${c.fullName} - ${c.phone} (${c.customerCode})`"
                   :search-keys="['fullName', 'phone', 'customerCode']"
                   clearable
-                  placeholder="Khách lẻ tại quầy (Hoặc tìm theo tên/SĐT)"
+                  placeholder="Chọn khách hàng (Bắt buộc để xuất hóa đơn) *"
                   search-placeholder="Tìm nhanh tên, SĐT hoặc mã KH..."
                   style="flex: 1"
                 />
                 <button class="pos-cust-btn" @click="quickCustVisible = true">
                   + Khách mới
                 </button>
+              </div>
+              <div v-if="!checkoutForm.customerId" style="margin-top: 4px; font-size: 11px; color: #dc2626;">
+                * Vui lòng chọn hoặc thêm mới thông tin khách hàng để thanh toán &amp; xuất hóa đơn.
               </div>
             </div>
 
@@ -415,9 +420,7 @@
                       >
                         <div class="chip-top">
                           <span class="chip-code">{{ v.code }}</span>
-                          <span class="chip-tag" :class="v.sourceType === 'PERSONAL' ? 'personal' : 'public'">
-                            {{ v.sourceType === 'PERSONAL' ? 'Ví KH' : 'Công khai' }}
-                          </span>
+                          <span class="chip-tag public">Công khai</span>
                         </div>
                         <div class="chip-desc">
                           {{ v.discountType === 'PERCENT' ? `Giảm ${v.discountValue}%` : `Giảm ${formatCurrency(v.discountValue)}` }}
@@ -426,31 +429,6 @@
                         <div v-if="!v.eligible && cart.length > 0" class="chip-reason">{{ v.ineligibleReason }}</div>
                       </div>
                     </div>
-                  </div>
-                </div>
-
-                <!-- Tùy chọn phát hành hóa đơn VAT tại quầy -->
-                <div v-if="checkoutForm.status === 'COMPLETED'" style="margin-top: 6px; padding: 8px 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 5px;">
-                  <el-checkbox v-model="vatForm.requestVat">
-                    <strong style="font-size: 12px; color: #303133">Xuất hóa đơn VAT theo yêu cầu khách hàng</strong>
-                  </el-checkbox>
-                  <div v-if="vatForm.requestVat" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
-                    <el-input v-model="vatForm.companyName" size="small" placeholder="Tên công ty / Đơn vị mua hàng *" />
-                    <el-row :gutter="8">
-                      <el-col :span="14">
-                        <el-input v-model="vatForm.taxCode" size="small" placeholder="Mã số thuế (MST) *" />
-                      </el-col>
-                      <el-col :span="10">
-                        <el-input
-                          :model-value="`VAT ${dbPosVatRate}% (DB)`"
-                          size="small"
-                          disabled
-                          title="Thuế suất VAT lấy động từ cấu hình hệ thống (DB), không được phép sửa trên giao diện"
-                        />
-                      </el-col>
-                    </el-row>
-                    <el-input v-model="vatForm.address" size="small" placeholder="Địa chỉ công ty" />
-                    <el-input v-model="vatForm.email" size="small" placeholder="Email nhận hóa đơn PDF (không bắt buộc)" />
                   </div>
                 </div>
               </el-form>
@@ -890,26 +868,25 @@ async function loadVatConfig() {
 
 async function submitSaleOrder() {
   if (cart.value.length === 0) return
-  if (checkoutForm.status === 'COMPLETED' && vatForm.requestVat) {
-    if (!vatForm.companyName.trim() || !vatForm.taxCode.trim()) {
-      ElMessage.warning('Vui lòng nhập Tên công ty và Mã số thuế (MST) để xuất hóa đơn VAT')
-      return
-    }
+  if (!checkoutForm.customerId) {
+    ElMessage.warning('Vui lòng chọn hoặc thêm mới thông tin khách hàng trước khi thanh toán và xuất hóa đơn!')
+    return
+  }
+  const selectedCust = customers.value.find((c) => c.id === checkoutForm.customerId)
+  if (!selectedCust || !selectedCust.fullName?.trim() || !selectedCust.phone?.trim()) {
+    ElMessage.warning('Thông tin khách hàng chưa đầy đủ (cần có Họ tên và Số điện thoại) để xuất hóa đơn!')
+    return
   }
   submitting.value = true
   try {
     const payload = {
-      customerId: checkoutForm.customerId || null,
+      customerId: checkoutForm.customerId,
       paymentMethod: checkoutForm.paymentMethod,
       status: checkoutForm.status,
       paymentReference: checkoutForm.paymentReference || null,
       voucherCode: appliedPosVoucher.value?.appliedCode || null,
       note: checkoutForm.note || 'Bán hàng trực tiếp tại quầy POS',
-      invoiceType: checkoutForm.status === 'COMPLETED' && vatForm.requestVat ? 'VAT' : 'RETAIL',
-      vatCompanyName: vatForm.requestVat ? vatForm.companyName.trim() : null,
-      vatTaxCode: vatForm.requestVat ? vatForm.taxCode.trim() : null,
-      vatAddress: vatForm.requestVat ? vatForm.address.trim() : null,
-      vatEmail: vatForm.requestVat ? vatForm.email.trim() : null,
+      invoiceType: 'RETAIL',
       items: cart.value.map((i) => ({
         productVariantId: i.variant.id,
         quantity: i.quantity
@@ -920,18 +897,13 @@ async function submitSaleOrder() {
     ElMessage.success(
       `Đã tạo đơn hàng ${createdOrder.value.orderCode}` +
         (checkoutForm.status === 'COMPLETED'
-          ? ` & tự động phát hành hóa đơn ${vatForm.requestVat ? 'VAT' : 'bán lẻ'}!`
+          ? ' & tự động phát hành hóa đơn bán lẻ!'
           : ' thành công!')
     )
     cart.value = []
     clearPosVoucher()
     checkoutForm.note = ''
     checkoutForm.paymentReference = ''
-    vatForm.requestVat = false
-    vatForm.companyName = ''
-    vatForm.taxCode = ''
-    vatForm.address = ''
-    vatForm.email = ''
     invoiceVisible.value = true
     await loadCatalog()
   } finally {

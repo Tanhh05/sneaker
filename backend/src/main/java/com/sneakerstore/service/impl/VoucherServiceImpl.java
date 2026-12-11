@@ -59,7 +59,7 @@ public class VoucherServiceImpl implements VoucherService {
         LocalDateTime end = toDate != null ? toDate.atTime(LocalTime.MAX) : null;
         Page<VoucherDto> page = voucherRepository.searchVouchers(
                 trimOrNull(keyword), upperOrNull(channel), upperOrNull(discountType),
-                upperOrNull(voucherType), upperOrNull(status), start, end, pageable
+                "PUBLIC", upperOrNull(status), start, end, pageable
         ).map(this::toVoucherDto);
         return PageResponse.of(page);
     }
@@ -68,6 +68,7 @@ public class VoucherServiceImpl implements VoucherService {
     @Transactional(readOnly = true)
     public List<VoucherDto> getAllVouchers() {
         return voucherRepository.findByDeletedFalseOrderByIdDesc().stream()
+                .filter(v -> !"PRIVATE".equalsIgnoreCase(v.getVoucherType()))
                 .map(this::toVoucherDto)
                 .collect(Collectors.toList());
     }
@@ -100,7 +101,7 @@ public class VoucherServiceImpl implements VoucherService {
                 .usedCount(0)
                 .perCustomerLimit(req.getPerCustomerLimit() != null ? req.getPerCustomerLimit() : 1)
                 .channel(req.getChannel().trim().toUpperCase())
-                .voucherType(req.getVoucherType().trim().toUpperCase())
+                .voucherType("PUBLIC")
                 .startDate(req.getStartDate())
                 .endDate(req.getEndDate())
                 .status(req.getStatus() != null && !req.getStatus().isBlank() ? req.getStatus().trim().toUpperCase() : "ACTIVE")
@@ -130,7 +131,7 @@ public class VoucherServiceImpl implements VoucherService {
         voucher.setTotalQuantity(req.getTotalQuantity());
         voucher.setPerCustomerLimit(req.getPerCustomerLimit() != null ? req.getPerCustomerLimit() : 1);
         voucher.setChannel(req.getChannel().trim().toUpperCase());
-        voucher.setVoucherType(req.getVoucherType().trim().toUpperCase());
+        voucher.setVoucherType("PUBLIC");
         voucher.setStartDate(req.getStartDate());
         voucher.setEndDate(req.getEndDate());
         if (req.getStatus() != null && !req.getStatus().isBlank()) {
@@ -319,22 +320,7 @@ public class VoucherServiceImpl implements VoucherService {
         List<CustomerVoucherDto> result = new ArrayList<>();
         Set<String> seenCodes = new HashSet<>();
 
-        // 1. Personal Wallet Vouchers (CustomerVoucher)
-        for (Long cid : resolvedCustomerIds) {
-            List<CustomerVoucher> personalList = customerVoucherRepository.findByCustomerIdAndStatusOrderByExpiresAtAsc(cid, "AVAILABLE");
-            for (CustomerVoucher cv : personalList) {
-                if (cv.getExpiresAt() == null || !cv.getExpiresAt().isAfter(now)) continue;
-                Voucher v = cv.getVoucher();
-                if (v == null || v.isDeleted() || !"ACTIVE".equalsIgnoreCase(v.getStatus())) continue;
-                if (!isChannelAllowed(v.getChannel(), cleanChannel)) continue;
-                if (v.getTotalQuantity() != null && v.getUsedCount() >= v.getTotalQuantity()) continue;
-                if (!seenCodes.add(cv.getPersonalCode().toUpperCase())) continue;
-
-                result.add(buildAvailableCard(v, cv, subtotal, now));
-            }
-        }
-
-        // 2. Public Active Vouchers for this channel
+        // Chỉ sử dụng Voucher công khai (đã bỏ Voucher cá nhân)
         List<Voucher> publicVouchers = voucherRepository.findActivePublicVouchersForChannel(cleanChannel, now);
         for (Voucher v : publicVouchers) {
             // Check per-customer usage limit across all matched customer IDs
@@ -354,11 +340,10 @@ public class VoucherServiceImpl implements VoucherService {
             result.add(buildAvailableCard(v, null, subtotal, now));
         }
 
-        // Sort: eligible first -> highest discount -> personal first -> soonest expiry
+        // Sort: eligible first -> highest discount -> soonest expiry
         result.sort(Comparator
                 .comparing(CustomerVoucherDto::isEligible).reversed()
                 .thenComparing(CustomerVoucherDto::getEstimatedDiscount, Comparator.nullsLast(Comparator.reverseOrder()))
-                .thenComparing(dto -> "PERSONAL".equals(dto.getSourceType()) ? 0 : 1)
                 .thenComparing(CustomerVoucherDto::getExpiresAt, Comparator.nullsLast(Comparator.naturalOrder())));
 
         return result;
@@ -420,45 +405,11 @@ public class VoucherServiceImpl implements VoucherService {
         Set<Long> resolvedCustomerIds = resolveCustomerIds(
                 request.getCustomerId(), request.getCustomerPhone(), request.getCustomerEmail());
 
-        // Step 1: Resolve either Personal CustomerVoucher or Master Voucher
-        CustomerVoucher matchedCv = customerVoucherRepository.findByPersonalCodeIgnoreCase(rawCode).orElse(null);
-        Voucher voucher;
-
-        if (matchedCv != null) {
-            voucher = matchedCv.getVoucher();
-            if (voucher == null || voucher.isDeleted()) {
-                return invalid("Mã voucher không còn tồn tại trong hệ thống", orderAmount, BigDecimal.ZERO);
-            }
-            // Ownership check for personal voucher
-            if (resolvedCustomerIds.isEmpty() || !resolvedCustomerIds.contains(matchedCv.getCustomer().getId())) {
-                return invalid("Mã voucher cá nhân này không thuộc về khách hàng hiện tại!", orderAmount, BigDecimal.ZERO);
-            }
-            if (!"AVAILABLE".equalsIgnoreCase(matchedCv.getStatus())) {
-                return invalid("Mã voucher cá nhân này đã được sử dụng hoặc đã hết hiệu lực!", orderAmount, BigDecimal.ZERO);
-            }
-            if (matchedCv.getExpiresAt() == null || !matchedCv.getExpiresAt().isAfter(now)) {
-                return invalid("Mã voucher cá nhân này đã hết hạn sử dụng!", orderAmount, BigDecimal.ZERO);
-            }
-        } else {
-            voucher = voucherRepository.findByCodeIgnoreCaseAndDeletedFalse(rawCode).orElse(null);
-            if (voucher == null) {
-                return invalid("Mã voucher '" + rawCode + "' không tồn tại hoặc đã bị vô hiệu hóa!", orderAmount, BigDecimal.ZERO);
-            }
-            // If PRIVATE master voucher, customer MUST possess an AVAILABLE CustomerVoucher for it
-            if ("PRIVATE".equalsIgnoreCase(voucher.getVoucherType())) {
-                for (Long cid : resolvedCustomerIds) {
-                    Optional<CustomerVoucher> owned = customerVoucherRepository
-                            .findFirstByCustomerIdAndVoucherIdAndStatusAndExpiresAtAfterOrderByExpiresAtAsc(
-                                    cid, voucher.getId(), "AVAILABLE", now);
-                    if (owned.isPresent()) {
-                        matchedCv = owned.get();
-                        break;
-                    }
-                }
-                if (matchedCv == null) {
-                    return invalid("Mã voucher '" + rawCode + "' là ưu đãi cá nhân dành riêng cho khách hàng đủ điều kiện!", orderAmount, BigDecimal.ZERO);
-                }
-            }
+        // Step 1: Chỉ hỗ trợ Voucher công khai (đã bỏ Voucher cá nhân)
+        CustomerVoucher matchedCv = null;
+        Voucher voucher = voucherRepository.findByCodeIgnoreCaseAndDeletedFalse(rawCode).orElse(null);
+        if (voucher == null || "PRIVATE".equalsIgnoreCase(voucher.getVoucherType())) {
+            return invalid("Mã voucher '" + rawCode + "' không tồn tại hoặc đã bị vô hiệu hóa!", orderAmount, BigDecimal.ZERO);
         }
 
         // Step 2: Check voucher active status & time window
@@ -648,6 +599,11 @@ public class VoucherServiceImpl implements VoucherService {
     @Override
     @Transactional
     public List<CustomerVoucherDto> evaluateAndAwardRulesForCompletedOrder(Long salesOrderId) {
+        // Đã tắt cơ chế tự động cấp Voucher cá nhân
+        return Collections.emptyList();
+    }
+
+    private List<CustomerVoucherDto> unusedLegacyEvaluateAndAward(Long salesOrderId) {
         SalesOrder order = salesOrderRepository.findWithHeaderById(salesOrderId).orElse(null);
         if (order == null || !AppConstants.ORDER_COMPLETED.equalsIgnoreCase(order.getStatus())) {
             return Collections.emptyList();

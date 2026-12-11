@@ -6,9 +6,12 @@ import com.sneakerstore.repository.CustomerRepository;
 import com.sneakerstore.repository.EmployeeRepository;
 import com.sneakerstore.dto.response.SalesOrderDto;
 import com.sneakerstore.dto.request.SalesOrderRequest;
+import com.sneakerstore.entity.Customer;
 import com.sneakerstore.entity.OrderStatusHistory;
 import com.sneakerstore.entity.SalesOrder;
 import com.sneakerstore.entity.SalesOrderDetail;
+import com.sneakerstore.exporter.OrderExcelExporter;
+import org.springframework.beans.factory.ObjectProvider;
 import com.sneakerstore.mapper.OrderMapper;
 import com.sneakerstore.mapper.impl.OrderMapperImpl;
 import com.sneakerstore.repository.OrderStatusHistoryRepository;
@@ -55,6 +58,12 @@ class OrderServiceTest {
     private EmployeeRepository employeeRepository;
     @Mock
     private ProductVariantRepository variantRepository;
+    @Mock
+    private OrderExcelExporter orderExcelExporter;
+    @Mock
+    private ObjectProvider<InvoiceService> invoiceServiceProvider;
+    @Mock
+    private VoucherService voucherService;
     @Spy
     private OrderMapper orderMapper = new OrderMapperImpl();
 
@@ -62,9 +71,17 @@ class OrderServiceTest {
     private OrderServiceImpl orderService;
 
     private ProductVariant sampleVariant;
+    private Customer sampleCustomer;
 
     @BeforeEach
     void setUp() {
+        sampleCustomer = Customer.builder()
+                .id(1L)
+                .customerCode("KH0001")
+                .fullName("Nguyễn Văn Test")
+                .phone("0901234567")
+                .email("test@example.com")
+                .build();
         Product product = Product.builder()
                 .id(1L)
                 .productCode("SP001")
@@ -94,14 +111,14 @@ class OrderServiceTest {
         item.setQuantity(2);
 
         SalesOrderRequest request = new SalesOrderRequest();
+        request.setCustomerId(1L);
         request.setPaymentMethod("CASH");
         request.setStatus("COMPLETED");
         request.setItems(List.of(item));
 
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(sampleCustomer));
         when(variantRepository.findByIdIn(anyCollection())).thenReturn(List.of(sampleVariant));
-        when(salesOrderRepository.count()).thenReturn(0L);
         when(salesOrderRepository.existsByOrderCodeIgnoreCase(anyString())).thenReturn(false);
-        when(paymentRepository.count()).thenReturn(0L);
         when(paymentRepository.existsByPaymentCodeIgnoreCase(anyString())).thenReturn(false);
 
         when(salesOrderRepository.save(any(SalesOrder.class))).thenAnswer(inv -> {
@@ -134,16 +151,30 @@ class OrderServiceTest {
     }
 
     @Test
+    void createOrder_WhenCustomerMissing_ShouldThrowBusinessException() {
+        SalesOrderRequest.SalesOrderItemRequest item = new SalesOrderRequest.SalesOrderItemRequest();
+        item.setProductVariantId(10L);
+        item.setQuantity(1);
+
+        SalesOrderRequest request = new SalesOrderRequest();
+        request.setItems(List.of(item));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> orderService.createOrder(request));
+        assertTrue(ex.getMessage().contains("thông tin khách hàng"));
+    }
+
+    @Test
     void createOrder_WhenQuantityExceedsAvailable_ShouldThrowBusinessException() {
         SalesOrderRequest.SalesOrderItemRequest item = new SalesOrderRequest.SalesOrderItemRequest();
         item.setProductVariantId(10L);
         item.setQuantity(8); // Available is only 5
 
         SalesOrderRequest request = new SalesOrderRequest();
+        request.setCustomerId(1L);
         request.setItems(List.of(item));
 
+        when(customerRepository.findById(1L)).thenReturn(Optional.of(sampleCustomer));
         when(variantRepository.findByIdIn(anyCollection())).thenReturn(List.of(sampleVariant));
-        when(salesOrderRepository.count()).thenReturn(0L);
 
         BusinessException ex = assertThrows(BusinessException.class, () -> orderService.createOrder(request));
         assertTrue(ex.getMessage().contains("không đủ số lượng bán"));

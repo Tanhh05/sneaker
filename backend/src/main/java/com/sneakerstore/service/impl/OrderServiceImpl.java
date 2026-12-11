@@ -208,10 +208,14 @@ public class OrderServiceImpl implements OrderService {
         // Bước 1: Validation Logic (Khách hàng, nhân viên, trạng thái khởi tạo, phương thức thanh toán)
         String actor = SecurityUtils.getCurrentUsername();
 
-        Customer customer = null;
-        if (request.getCustomerId() != null) {
-            customer = customerRepository.findById(request.getCustomerId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng với ID: " + request.getCustomerId()));
+        if (request.getCustomerId() == null) {
+            throw new BusinessException("Vui lòng chọn hoặc thêm mới thông tin khách hàng trước khi thanh toán và xuất hóa đơn tại quầy");
+        }
+        Customer customer = customerRepository.findById(request.getCustomerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khách hàng với ID: " + request.getCustomerId()));
+        if (customer.getFullName() == null || customer.getFullName().isBlank()
+                || customer.getPhone() == null || customer.getPhone().isBlank()) {
+            throw new BusinessException("Thông tin khách hàng chưa đầy đủ (cần có Họ tên và Số điện thoại) để xuất hóa đơn");
         }
 
         Employee employee = resolveEmployee(request.getEmployeeId(), actor);
@@ -337,29 +341,19 @@ public class OrderServiceImpl implements OrderService {
                 .updatedBy(actor)
                 .build());
 
-        // Bước 4.5: Tự động phát sinh hóa đơn khi đơn bán tại quầy hoàn thành (COMPLETED)
+        // Bước 4.5: Tự động phát sinh hóa đơn bán lẻ (KHÔNG có thông tin thuế) khi đơn bán tại quầy hoàn thành (COMPLETED)
         if (AppConstants.ORDER_COMPLETED.equals(initialStatus)) {
             InvoiceService invService = invoiceServiceProvider.getIfAvailable();
             if (invService != null) {
-                InvoiceIssueRequest invCfg = null;
-                if (request.getInvoiceType() != null || request.getVatCompanyName() != null
-                        || request.getVatTaxCode() != null || request.getVatEmail() != null
-                        || request.getVatTaxRate() != null || Boolean.TRUE.equals(request.getAutoSendInvoiceEmail())) {
-                    invCfg = InvoiceIssueRequest.builder()
-                            .orderId(savedOrder.getId())
-                            .invoiceType(request.getInvoiceType())
-                            .companyName(request.getVatCompanyName())
-                            .taxCode(request.getVatTaxCode())
-                            .customerAddress(request.getVatAddress())
-                            .customerEmail(request.getVatEmail())
-                            .defaultTaxRate(request.getVatTaxRate())
-                            .autoSendEmail(request.getAutoSendInvoiceEmail())
-                            .build();
-                }
+                InvoiceIssueRequest invCfg = InvoiceIssueRequest.builder()
+                        .orderId(savedOrder.getId())
+                        .invoiceType("RETAIL")
+                        .defaultTaxRate(BigDecimal.ZERO)
+                        .taxIncluded(false)
+                        .autoSendEmail(request.getAutoSendInvoiceEmail())
+                        .build();
                 invService.autoIssueForCompletedOrder(savedOrder.getId(), invCfg);
             }
-            // Bước 4.6: Đánh giá quy tắc thưởng Voucher động khi đơn POS hoàn thành
-            voucherService.evaluateAndAwardRulesForCompletedOrder(savedOrder.getId());
         }
 
         // Bước 5: Output Mapping

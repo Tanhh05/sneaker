@@ -10,6 +10,7 @@ import java.util.List;
 
 @Data
 public class SalesOrderRequest {
+    @NotNull(message = "Vui lòng chọn thông tin khách hàng trước khi thanh toán và xuất hóa đơn")
     private Long customerId;
     private Long employeeId;
     private String paymentMethod = "CASH";

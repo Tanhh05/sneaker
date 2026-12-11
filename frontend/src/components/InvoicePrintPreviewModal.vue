@@ -60,7 +60,7 @@
             <th style="width: 48px" class="tc">SL</th>
             <th style="width: 105px" class="tr">Đơn giá</th>
             <th style="width: 85px" class="tr">Giảm giá</th>
-            <th style="width: 55px" class="tc">VAT</th>
+            <th v-if="showTaxInfo" style="width: 55px" class="tc">VAT</th>
             <th style="width: 115px" class="tr">Thành tiền</th>
           </tr>
         </thead>
@@ -75,7 +75,7 @@
             <td class="tc fw-700">{{ item.quantity }}</td>
             <td class="tr">{{ formatCurrency(item.unitPrice) }}</td>
             <td class="tr">{{ formatCurrency(item.discountAmount) }}</td>
-            <td class="tc">{{ Number(item.taxRate || 0) }}%</td>
+            <td v-if="showTaxInfo" class="tc">{{ Number(item.taxRate || 0) }}%</td>
             <td class="tr fw-700">{{ formatCurrency(item.lineTotal) }}</td>
           </tr>
         </tbody>
@@ -94,22 +94,22 @@
 
         <div class="totals-box">
           <div class="tot-row">
-            <span>Tổng tiền hàng trước thuế:</span>
+            <span>{{ showTaxInfo ? 'Tổng tiền hàng trước thuế:' : 'Tổng tiền hàng:' }}</span>
             <strong>{{ formatCurrency(invoice.subtotal) }}</strong>
           </div>
           <div class="tot-row">
             <span>Tổng chiết khấu:</span>
             <span>-{{ formatCurrency(invoice.discountAmount) }}</span>
           </div>
-          <div class="tot-row">
+          <div v-if="Number(invoice.shippingFee || 0) > 0" class="tot-row">
             <span>Phí vận chuyển:</span>
             <span>{{ formatCurrency(invoice.shippingFee) }}</span>
           </div>
-          <div class="tot-row">
+          <div v-if="showTaxInfo" class="tot-row">
             <span>Giá trị tính thuế:</span>
             <span>{{ formatCurrency(invoice.taxableAmount) }}</span>
           </div>
-          <div class="tot-row">
+          <div v-if="showTaxInfo" class="tot-row">
             <span>Tiền thuế GTGT ({{ Number(invoice.taxRate || 0) }}%):</span>
             <strong>{{ formatCurrency(invoice.taxAmount) }}</strong>
           </div>
@@ -165,6 +165,13 @@ const props = defineProps({
 defineEmits(['update:modelValue'])
 
 const downloadingPdf = ref(false)
+
+const showTaxInfo = computed(() => {
+  if (!props.invoice) return false
+  if (props.invoice.invoiceType === 'VAT') return true
+  if (props.invoice.saleChannel === 'POS') return false
+  return Number(props.invoice.taxAmount || 0) > 0
+})
 
 const paymentMethodLabel = computed(() => {
   if (!props.invoice) return ''
